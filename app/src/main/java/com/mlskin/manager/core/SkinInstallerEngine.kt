@@ -221,6 +221,7 @@ class SkinInstallerEngine(
                 }
             }
             repository.removeHistoryRecord(record.id)
+            Unit
         }
     }
 
