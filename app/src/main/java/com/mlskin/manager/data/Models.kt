@@ -1,0 +1,71 @@
+package com.mlskin.manager.data
+
+import android.net.Uri
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class AppSettings(
+    val targetAssetsPath: String = DEFAULT_MLBB_ASSETS_PATH,
+    val autoBackup: Boolean = true,
+    val useGlobalMountNamespace: Boolean = true
+) {
+    companion object {
+        const val DEFAULT_MLBB_ASSETS_PATH =
+            "/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets"
+
+        val PRESET_PATHS = listOf(
+            "MLBB Global (Original)" to "/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets",
+            "MLBB Global (/data/media/0)" to "/data/media/0/Android/data/com.mobile.legends/files/dragon2017/assets",
+            "MLBB VNG (Vietnam)" to "/storage/emulated/0/Android/data/com.vng.mlbbvn/files/dragon2017/assets",
+            "MLBB US (Moba Legends 5v5)" to "/storage/emulated/0/Android/data/com.mobilelegends.hwag/files/dragon2017/assets"
+        )
+    }
+}
+
+@Serializable
+data class InstalledFileEntry(
+    val relativePath: String,
+    val existedBefore: Boolean,
+    val backupRelativePath: String? = null,
+    val sizeBytes: Long = 0L
+)
+
+@Serializable
+data class InstalledSkinRecord(
+    val id: String,
+    val displayName: String,
+    val sourceFileName: String,
+    val installedAtMillis: Long,
+    val targetBasePath: String,
+    val detectedRootLabel: String,
+    val hasBackup: Boolean,
+    val totalFiles: Int,
+    val totalBytes: Long,
+    val files: List<InstalledFileEntry>
+)
+
+enum class QueueItemStatus {
+    PENDING,
+    EXTRACTING,
+    BACKING_UP,
+    INSTALLING,
+    SUCCESS,
+    FAILED
+}
+
+data class QueueItem(
+    val id: String,
+    val uri: Uri,
+    val fileName: String,
+    val status: QueueItemStatus = QueueItemStatus.PENDING,
+    val detectedStructure: String? = null,
+    val fileCount: Int = 0,
+    val message: String? = null
+)
+
+data class RootCheckResult(
+    val isRooted: Boolean,
+    val suVersion: String = "",
+    val targetExists: Boolean = false,
+    val errorMessage: String? = null
+)

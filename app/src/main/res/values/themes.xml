@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.MLSkinManager" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#0F111A</item>
+        <item name="android:navigationBarColor">#0F111A</item>
+    </style>
+</resources>

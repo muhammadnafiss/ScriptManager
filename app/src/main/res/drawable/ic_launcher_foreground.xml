@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Shield outline -->
+    <path
+        android:fillColor="#F5B942"
+        android:pathData="M54,24L78,34V54C78,69.5 67.8,82.4 54,87C40.2,82.4 30,69.5 30,54V34L54,24Z" />
+    <!-- Inner shield -->
+    <path
+        android:fillColor="#161B2E"
+        android:pathData="M54,30L72,37.5V53.5C72,65.5 64.2,75.8 54,79.8C43.8,75.8 36,65.5 36,53.5V37.5L54,30Z" />
+    <!-- Folder / layers spark -->
+    <path
+        android:fillColor="#6C8CFF"
+        android:pathData="M44,45H52L55,48H64C65.1,48 66,48.9 66,50V62C66,63.1 65.1,64 64,64H44C42.9,64 42,63.1 42,62V47C42,45.9 42.9,45 44,45Z" />
+    <path
+        android:fillColor="#F5B942"
+        android:pathData="M54,51L55.8,54.8L59.8,56.5L55.8,58.2L54,62L52.2,58.2L48.2,56.5L52.2,54.8Z" />
+</vector>

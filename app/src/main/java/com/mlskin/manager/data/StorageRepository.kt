@@ -1,0 +1,77 @@
+package com.mlskin.manager.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+class StorageRepository(private val context: Context) {
+
+    private val json = Json {
+        prettyPrint = true
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    private val settingsFile: File
+        get() = File(context.filesDir, "settings.json")
+
+    private val historyFile: File
+        get() = File(context.filesDir, "installed_skins.json")
+
+    val backupsRootDir: File
+        get() = File(context.filesDir, "backups").apply { mkdirs() }
+
+    val stagingRootDir: File
+        get() = File(context.cacheDir, "staging").apply { mkdirs() }
+
+    suspend fun loadSettings(): AppSettings = withContext(Dispatchers.IO) {
+        if (!settingsFile.exists()) return@withContext AppSettings()
+        runCatching {
+            json.decodeFromString<AppSettings>(settingsFile.readText())
+        }.getOrDefault(AppSettings())
+    }
+
+    suspend fun saveSettings(settings: AppSettings) = withContext(Dispatchers.IO) {
+        settingsFile.writeText(json.encodeToString(settings))
+    }
+
+    suspend fun loadHistory(): List<InstalledSkinRecord> = withContext(Dispatchers.IO) {
+        if (!historyFile.exists()) return@withContext emptyList()
+        runCatching {
+            json.decodeFromString<List<InstalledSkinRecord>>(historyFile.readText())
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun saveHistory(records: List<InstalledSkinRecord>) = withContext(Dispatchers.IO) {
+        historyFile.writeText(json.encodeToString(records))
+    }
+
+    suspend fun addHistoryRecord(record: InstalledSkinRecord): List<InstalledSkinRecord> {
+        val current = loadHistory().toMutableList()
+        current.add(0, record)
+        saveHistory(current)
+        return current
+    }
+
+    suspend fun removeHistoryRecord(recordId: String): List<InstalledSkinRecord> {
+        val updated = loadHistory().filterNot { it.id == recordId }
+        saveHistory(updated)
+        return updated
+    }
+
+    fun getBackupDirForSkin(skinId: String): File {
+        return File(backupsRootDir, skinId)
+    }
+
+    suspend fun calculateBackupSizeBytes(): Long = withContext(Dispatchers.IO) {
+        backupsRootDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    suspend fun clearStagingCache() = withContext(Dispatchers.IO) {
+        stagingRootDir.deleteRecursively()
+        stagingRootDir.mkdirs()
+    }
+}
