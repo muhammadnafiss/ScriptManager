@@ -1,22 +1,75 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Shield outline -->
+
+    <!-- Outer Gold Shield Crest (centered within 66dp adaptive safe zone) -->
+    <path android:pathData="M54,23 L78,33 L75,62 C73.5,73 64.5,81 54,85 C43.5,81 34.5,73 33,62 L30,33 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="30"
+                android:startY="23"
+                android:endX="78"
+                android:endY="85"
+                android:type="linear">
+                <item android:color="#FFD86B" android:offset="0.0" />
+                <item android:color="#F5B942" android:offset="0.5" />
+                <item android:color="#C97A12" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner Dark Obsidian Shield Plate -->
     <path
-        android:fillColor="#F5B942"
-        android:pathData="M54,24L78,34V54C78,69.5 67.8,82.4 54,87C40.2,82.4 30,69.5 30,54V34L54,24Z" />
-    <!-- Inner shield -->
+        android:fillColor="#11182C"
+        android:pathData="M54,27.5 L73.5,35.8 L71,61 C69.8,70 62.5,76.5 54,80 C45.5,76.5 38.2,70 37,61 L34.5,35.8 Z" />
+
+    <!-- Subtle Cyan Inner Trim -->
     <path
-        android:fillColor="#161B2E"
-        android:pathData="M54,30L72,37.5V53.5C72,65.5 64.2,75.8 54,79.8C43.8,75.8 36,65.5 36,53.5V37.5L54,30Z" />
-    <!-- Folder / layers spark -->
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="1.2"
+        android:strokeAlpha="0.65"
+        android:pathData="M54,30.5 L70.5,37.6 L68.4,60.2 C67.4,67.8 61.2,73.3 54,76.3 C46.8,73.3 40.6,67.8 39.6,60.2 L37.5,37.6 Z" />
+
+    <!-- Left Script Code Bracket "<" -->
     <path
-        android:fillColor="#6C8CFF"
-        android:pathData="M44,45H52L55,48H64C65.1,48 66,48.9 66,50V62C66,63.1 65.1,64 64,64H44C42.9,64 42,63.1 42,62V47C42,45.9 42.9,45 44,45Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M46,45 L39.5,52 L46,59" />
+
+    <!-- Right Script Code Bracket ">" -->
     <path
-        android:fillColor="#F5B942"
-        android:pathData="M54,51L55.8,54.8L59.8,56.5L55.8,58.2L54,62L52.2,58.2L48.2,56.5L52.2,54.8Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M62,45 L68.5,52 L62,59" />
+
+    <!-- Center Gold Download/Install Arrow -->
+    <path android:pathData="M51.8,41 h4.4 v15.5 l4.2,-4.2 l2.8,2.8 L54,64.3 L44.8,55.1 l2.8,-2.8 l4.2,4.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="41"
+                android:endX="54"
+                android:endY="65"
+                android:type="linear">
+                <item android:color="#FFF0A8" android:offset="0.0" />
+                <item android:color="#F5B942" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Bottom Energy Base Bar -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M47,68.5 h14 a1.5,1.5 0 0 1 0,3 h-14 a1.5,1.5 0 0 1 0,-3 z" />
 </vector>

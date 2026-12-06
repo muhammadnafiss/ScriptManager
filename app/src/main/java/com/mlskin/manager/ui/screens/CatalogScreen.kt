@@ -705,8 +705,8 @@ private fun BrowseTab(
                         Spacer(modifier = Modifier.width(4.dp))
                     }
                     Text(
-                        text = "UPLOAD",
-                        color = PrimaryCyan,
+                        text = "TGL UPLOAD",
+                        color = TextSecondary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
