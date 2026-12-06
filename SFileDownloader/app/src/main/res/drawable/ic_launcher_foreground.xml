@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Cloud / Script Download Arrow -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M34,30 h26 l14,14 v34 c0,3.3 -2.7,6 -6,6 H34 c-3.3,0 -6,-2.7 -6,-6 V36 c0,-3.3 2.7,-6 6,-6 z" />
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M54,46 v20 l-8,-8 l-3.5,3.5 L54,73 l11.5,-11.5 L62,58 l-8,8 V46 z" />
+    <path
+        android:fillColor="#E0F2FE"
+        android:pathData="M60,30 v14 h14 z" />
+</vector>

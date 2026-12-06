@@ -1,0 +1,52 @@
+name: Build SFileDownloader APK
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'SFileDownloader/**'
+      - '.github/workflows/build-sfile-downloader.yml'
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - 'SFileDownloader/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: SFileDownloader
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build Debug & Release APKs
+        run: gradle assembleDebug assembleRelease --no-daemon
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SFileDownloader-debug-apk
+          path: SFileDownloader/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload Release APK (Signed with Debug Key)
+        uses: actions/upload-artifact@v4
+        with:
+          name: SFileDownloader-release-apk
+          path: SFileDownloader/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

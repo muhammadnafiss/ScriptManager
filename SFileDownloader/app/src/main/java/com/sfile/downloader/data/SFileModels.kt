@@ -1,0 +1,74 @@
+package com.sfile.downloader.data
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class SFileSource(
+    val id: String,
+    val name: String,
+    val baseUrl: String,
+    val totalFiles: Int = 0,
+    val totalPages: Int = 0,
+    val indexedPages: Int = 0,
+    val lastSyncedAt: Long = 0L,
+    val isDefault: Boolean = false
+)
+
+@Serializable
+data class SFileItem(
+    val id: String,
+    val title: String,
+    val url: String,
+    val size: String,
+    val iconType: String = "zip",
+    val page: Int = 1
+)
+
+@Serializable
+data class SFileSourceCache(
+    val sourceId: String,
+    val sourceName: String = "",
+    val totalFiles: Int = 0,
+    val totalPages: Int = 0,
+    val indexedPages: Int = 0,
+    val lastSyncedAt: Long = 0L,
+    val items: List<SFileItem> = emptyList()
+)
+
+data class ParsedUserPage(
+    val sourceName: String?,
+    val currentPage: Int,
+    val totalPages: Int,
+    val totalFiles: Int,
+    val items: List<SFileItem>
+)
+
+data class SFileDetail(
+    val id: String,
+    val title: String,
+    val fileName: String,
+    val url: String,
+    val size: String,
+    val mimeType: String,
+    val uploader: String,
+    val uploadDate: String,
+    val downloads: String,
+    val sha256: String?,
+    val archiveSummary: String?,
+    val archiveEntries: List<String>,
+    val downloadPageUrl: String?
+)
+
+data class DownloadedScript(
+    val name: String,
+    val sizeBytes: Long,
+    val lastModified: Long,
+    val filePath: String
+)
+
+data class SyncProgress(
+    val completedPages: Int,
+    val totalPages: Int,
+    val indexedFiles: Int,
+    val message: String
+)
