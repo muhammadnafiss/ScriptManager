@@ -499,18 +499,33 @@ class SFileRepository(private val context: Context) {
     }
 
     suspend fun listDownloadedScripts(): List<DownloadedScript> = withContext(Dispatchers.IO) {
-        val byName = LinkedHashMap<String, DownloadedScript>()
+        val byKey = LinkedHashMap<String, DownloadedScript>()
+
+        fun dedupeKey(fileName: String, sizeBytes: Long): String {
+            // Normalize legacy filenames that had &k=... or extra .zip appended by MediaStore
+            val base = fileName
+                .lowercase()
+                .substringBefore('&')
+                .substringBefore('?')
+                .removeSuffix(".zip")
+                .trim()
+            return "$base|$sizeBytes"
+        }
 
         // 1. Primary app external Download/SFileScripts (always readable on Android 8-15)
         appScriptsDir().listFiles()
             ?.filter { it.isFile && !it.name.endsWith(".part") && it.length() > 0L }
             ?.sortedByDescending { it.lastModified() }
             ?.forEach {
-                byName[it.name] = DownloadedScript(
-                    name = it.name,
-                    sizeBytes = it.length(),
-                    lastModified = it.lastModified(),
-                    filePath = it.absolutePath
+                val key = dedupeKey(it.name, it.length())
+                byKey.putIfAbsent(
+                    key,
+                    DownloadedScript(
+                        name = it.name.substringBefore('&').substringBefore('?'),
+                        sizeBytes = it.length(),
+                        lastModified = it.lastModified(),
+                        filePath = it.absolutePath
+                    )
                 )
             }
 
@@ -524,10 +539,11 @@ class SFileRepository(private val context: Context) {
                 ?.filter { it.isFile && !it.name.endsWith(".part") && it.length() > 0L }
                 ?.sortedByDescending { it.lastModified() }
                 ?.forEach {
-                    byName.putIfAbsent(
-                        it.name,
+                    val key = dedupeKey(it.name, it.length())
+                    byKey.putIfAbsent(
+                        key,
                         DownloadedScript(
-                            name = it.name,
+                            name = it.name.substringBefore('&').substringBefore('?'),
                             sizeBytes = it.length(),
                             lastModified = it.lastModified(),
                             filePath = it.absolutePath
@@ -536,7 +552,7 @@ class SFileRepository(private val context: Context) {
                 }
         }
 
-        byName.values.sortedByDescending { it.lastModified }
+        byKey.values.sortedByDescending { it.lastModified }
     }
 
     private fun mergeItems(newer: List<SFileItem>, older: List<SFileItem>): List<SFileItem> {

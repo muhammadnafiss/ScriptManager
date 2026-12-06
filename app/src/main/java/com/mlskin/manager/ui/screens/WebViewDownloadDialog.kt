@@ -373,6 +373,11 @@ fun WebViewDownloadDialog(
 }
 
 private fun sanitizeFileName(raw: String): String {
-    val cleaned = raw.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+    val withoutQuery = raw
+        .substringBefore('?')
+        .substringBefore('&')
+    val cleaned = withoutQuery
+        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        .trim()
     return if (cleaned.isEmpty()) "script_file.zip" else cleaned
 }
