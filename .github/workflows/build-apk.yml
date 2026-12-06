@@ -1,4 +1,4 @@
-name: Build MLSkinManager APK
+name: Build Script Manager APK
 
 on:
   push:
@@ -38,13 +38,13 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: MLSkinManager-debug-apk
+          name: ScriptManager-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload Release APK (Signed with Debug Key)
         uses: actions/upload-artifact@v4
         with:
-          name: MLSkinManager-release-apk
+          name: ScriptManager-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error

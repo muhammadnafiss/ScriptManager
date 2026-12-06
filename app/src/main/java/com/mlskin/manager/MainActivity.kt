@@ -5,14 +5,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -30,12 +33,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mlskin.manager.ui.MainViewModel
+import com.mlskin.manager.ui.SFileViewModel
+import com.mlskin.manager.ui.screens.CatalogScreen
 import com.mlskin.manager.ui.screens.HistoryScreen
 import com.mlskin.manager.ui.screens.InstallScreen
 import com.mlskin.manager.ui.screens.SettingsScreen
 import com.mlskin.manager.ui.theme.MLSkinManagerTheme
+import com.mlskin.manager.ui.theme.OutlineSubtle
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,17 +51,18 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MLSkinManagerTheme {
-                MLSkinManagerApp()
+                ScriptManagerApp()
             }
         }
     }
 }
 
 @Composable
-private fun MLSkinManagerApp(
-    viewModel: MainViewModel = viewModel()
+private fun ScriptManagerApp(
+    installerViewModel: MainViewModel = viewModel(),
+    catalogViewModel: SFileViewModel = viewModel()
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by installerViewModel.uiState.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -61,7 +70,7 @@ private fun MLSkinManagerApp(
         val message = uiState.snackbarMessage
         if (message != null) {
             snackbarHostState.showSnackbar(message)
-            viewModel.consumeSnackbar()
+            installerViewModel.consumeSnackbar()
         }
     }
 
@@ -70,50 +79,73 @@ private fun MLSkinManagerApp(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = "Install"
-                        )
-                    },
-                    label = { Text("Install") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = {
-                        BadgedBox(
-                            badge = {
-                                if (uiState.history.isNotEmpty()) {
-                                    Badge { Text("${uiState.history.size}") }
-                                }
-                            }
-                        ) {
+            Column {
+                HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = {
                             Icon(
-                                imageVector = Icons.Rounded.History,
-                                contentDescription = "Terpasang"
+                                imageVector = Icons.Rounded.CloudDownload,
+                                contentDescription = "Katalog"
                             )
-                        }
-                    },
-                    label = { Text("Terpasang") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Pengaturan"
-                        )
-                    },
-                    label = { Text("Pengaturan") }
-                )
+                        },
+                        label = { Text("Katalog", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = {
+                            BadgedBox(
+                                badge = {
+                                    if (uiState.queue.isNotEmpty()) {
+                                        Badge { Text("${uiState.queue.size}") }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "Pasang"
+                                )
+                            }
+                        },
+                        label = { Text("Pasang", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = {
+                            BadgedBox(
+                                badge = {
+                                    if (uiState.history.isNotEmpty()) {
+                                        Badge { Text("${uiState.history.size}") }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.History,
+                                    contentDescription = "Terpasang"
+                                )
+                            }
+                        },
+                        label = { Text("Terpasang", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Setelan"
+                            )
+                        },
+                        label = { Text("Setelan", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -123,26 +155,33 @@ private fun MLSkinManagerApp(
                 .padding(innerPadding)
         ) {
             when (selectedTab) {
-                0 -> InstallScreen(
-                    uiState = uiState,
-                    onRefreshRoot = viewModel::refreshRootStatus,
-                    onAddZips = viewModel::addZipFiles,
-                    onRemoveQueueItem = viewModel::removeQueueItem,
-                    onClearQueue = viewModel::clearQueue,
-                    onStartInstall = viewModel::startBatchInstall
+                0 -> CatalogScreen(
+                    viewModel = catalogViewModel,
+                    onInstallDownloadedScript = { script ->
+                        installerViewModel.addLocalZipFile(script.filePath, script.name)
+                        selectedTab = 1
+                    }
                 )
-                1 -> HistoryScreen(
+                1 -> InstallScreen(
                     uiState = uiState,
-                    onRestoreSkin = viewModel::restoreSkin,
-                    onRestoreAll = viewModel::restoreAllSkins
+                    onRefreshRoot = installerViewModel::refreshRootStatus,
+                    onAddZips = installerViewModel::addZipFiles,
+                    onRemoveQueueItem = installerViewModel::removeQueueItem,
+                    onClearQueue = installerViewModel::clearQueue,
+                    onStartInstall = installerViewModel::startBatchInstall
                 )
-                2 -> SettingsScreen(
+                2 -> HistoryScreen(
                     uiState = uiState,
-                    onUpdateTargetPath = viewModel::updateTargetPath,
-                    onToggleAutoBackup = viewModel::toggleAutoBackup,
-                    onToggleGlobalMount = viewModel::toggleGlobalMountNamespace,
-                    onClearCache = viewModel::clearStagingCache,
-                    onRefreshRoot = viewModel::refreshRootStatus
+                    onRestoreSkin = installerViewModel::restoreSkin,
+                    onRestoreAll = installerViewModel::restoreAllSkins
+                )
+                3 -> SettingsScreen(
+                    uiState = uiState,
+                    onUpdateTargetPath = installerViewModel::updateTargetPath,
+                    onToggleAutoBackup = installerViewModel::toggleAutoBackup,
+                    onToggleGlobalMount = installerViewModel::toggleGlobalMountNamespace,
+                    onClearCache = installerViewModel::clearStagingCache,
+                    onRefreshRoot = installerViewModel::refreshRootStatus
                 )
             }
         }

@@ -17,6 +17,11 @@ val TextPrimary = Color(0xFFF2F4FA)
 val TextSecondary = Color(0xFF9AA4BF)
 val OutlineSubtle = Color(0xFF2D354D)
 
+// Unified accent aliases for SFile Catalog components
+val PrimaryCyan = Color(0xFF38BDF8)
+val PrimaryBlue = Color(0xFF0C76D0)
+val AccentAmber = Color(0xFFF59E0B)
+
 private val DarkColorScheme = darkColorScheme(
     primary = GoldPrimary,
     onPrimary = GoldOnPrimary,

@@ -89,7 +89,7 @@ fun InstallScreen(
         item {
             Column {
                 Text(
-                    text = "ML Skin Manager",
+                    text = "Script Manager",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground

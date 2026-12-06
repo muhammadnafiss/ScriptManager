@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MLSkinManager"
+rootProject.name = "ScriptManager"
 include(":app")

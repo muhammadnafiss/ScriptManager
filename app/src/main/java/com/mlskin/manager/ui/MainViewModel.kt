@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.UUID
 
 data class MainUiState(
@@ -93,6 +94,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _uiState.update { it.copy(queue = it.queue + newItems) }
+    }
+
+    fun addLocalZipFile(filePath: String, displayName: String) {
+        val file = File(filePath)
+        if (!file.exists()) {
+            showMessage("File tidak ditemukan: $displayName")
+            return
+        }
+        val uri = Uri.fromFile(file)
+        if (_uiState.value.queue.any { it.uri == uri }) {
+            showMessage("$displayName sudah ada di antrean pasang.")
+            return
+        }
+        val item = QueueItem(
+            id = UUID.randomUUID().toString(),
+            uri = uri,
+            fileName = displayName
+        )
+        _uiState.update {
+            it.copy(
+                queue = it.queue + item,
+                snackbarMessage = "$displayName ditambahkan ke antrean pasang!"
+            )
+        }
     }
 
     fun removeQueueItem(id: String) {
