@@ -89,6 +89,30 @@ private fun isSfileRedirectAd(uri: Uri): Boolean {
     return path.startsWith("/redirect/") || (host.startsWith("r") && host.endsWith(".sfile.co"))
 }
 
+private fun isDirectFileDownloadUrl(uri: Uri): Boolean {
+    val host = uri.host?.lowercase().orEmpty()
+    val path = uri.path?.lowercase().orEmpty()
+    // Direct SFile file server URL (e.g. https://download5026.sfile.co/downloadfile/...)
+    return (host.startsWith("download") && host.endsWith(".sfile.co") && path.startsWith("/downloadfile/")) ||
+        (path.contains("/download/") && (path.endsWith(".zip") || path.contains(".zip&")))
+}
+
+private fun mergeCookies(targetUrl: String): String? {
+    val cm = CookieManager.getInstance()
+    val c1 = cm.getCookie(targetUrl).orEmpty()
+    val c2 = cm.getCookie("https://sfile.co").orEmpty()
+    val merged = LinkedHashMap<String, String>()
+    listOf(c2, c1).forEach { raw ->
+        raw.split(";").forEach { part ->
+            val trimmed = part.trim()
+            val eq = trimmed.indexOf('=')
+            if (eq > 0) {
+                merged[trimmed.substring(0, eq).trim()] = trimmed
+            }
+        }
+    }
+    return merged.values.joinToString("; ").ifBlank { null }
+}
 private fun isAllowedNavigationHost(host: String?): Boolean {
     if (host.isNullOrBlank()) return false
     val lower = host.lowercase()
@@ -323,6 +347,25 @@ fun WebViewDownloadDialog(
                                         if (!isAllowedNavigationHost(host)) {
                                             return true
                                         }
+                                        // Intercept direct file download URL BEFORE WebView opens a competing socket!
+                                        if (isDirectFileDownloadUrl(uri)) {
+                                            if (downloadTriggered.compareAndSet(false, true)) {
+                                                val rawUrl = uri.toString()
+                                                val guessedName = sanitizeFileName(
+                                                    URLUtil.guessFileName(rawUrl, null, "application/zip")
+                                                        .ifBlank { "${item.title}.zip" }
+                                                )
+                                                val finalName = if (!guessedName.contains('.')) "$guessedName.zip" else guessedName
+                                                onStartDirectDownload(
+                                                    rawUrl,
+                                                    finalName,
+                                                    SFileRepository.USER_AGENT,
+                                                    view?.url ?: item.url,
+                                                    mergeCookies(rawUrl)
+                                                )
+                                            }
+                                            return true
+                                        }
                                         return false
                                     }
 
@@ -351,14 +394,12 @@ fun WebViewDownloadDialog(
                                             .ifBlank { "${item.title}.zip" }
                                     )
                                     val finalName = if (!guessedName.contains('.')) "$guessedName.zip" else guessedName
-                                    val cookies = CookieManager.getInstance().getCookie(url)
-                                        ?: CookieManager.getInstance().getCookie("https://sfile.co")
                                     onStartDirectDownload(
                                         url,
                                         finalName,
                                         userAgent ?: SFileRepository.USER_AGENT,
                                         this.url ?: item.url,
-                                        cookies
+                                        mergeCookies(url)
                                     )
                                 }
 

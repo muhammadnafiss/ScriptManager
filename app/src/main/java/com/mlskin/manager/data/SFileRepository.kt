@@ -363,48 +363,93 @@ class SFileRepository(private val context: Context) {
     ): File = withContext(Dispatchers.IO) {
         onProgress(0L, -1L, 0L, "Menghubungkan ke server...")
 
-        var currentUrl = url
-        var conn: HttpURLConnection? = null
-        var redirects = 0
-
-        while (redirects < 8) {
-            currentCoroutineContext().ensureActive()
-            val nextConn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 8_000
-                readTimeout = 25_000
-                instanceFollowRedirects = false
-                useCaches = false
-                setRequestProperty("User-Agent", userAgent)
-                setRequestProperty("Referer", referer)
-                setRequestProperty("Accept", "*/*")
-                setRequestProperty("Accept-Encoding", "identity")
-                setRequestProperty("Connection", "close")
-                if (!cookies.isNullOrBlank()) {
-                    setRequestProperty("Cookie", cookies)
-                }
-            }
-            val code = nextConn.responseCode
-            if (code in listOf(301, 302, 303, 307, 308)) {
-                val location = nextConn.getHeaderField("Location")
-                nextConn.disconnect()
-                if (location.isNullOrBlank()) {
-                    throw IllegalStateException("Redirect tanpa URL tujuan (HTTP $code)")
-                }
-                currentUrl = URL(URL(currentUrl), location).toString()
-                redirects++
-                onProgress(0L, -1L, 0L, "Mengalihkan ke server file...")
-                continue
-            }
-            if (code !in 200..299) {
-                nextConn.disconnect()
-                throw IllegalStateException("Gagal mengunduh (HTTP $code)")
-            }
-            conn = nextConn
-            break
+        val cookieMap = LinkedHashMap<String, String>()
+        cookies.orEmpty().split(";").forEach { part ->
+            val trimmed = part.trim()
+            val eq = trimmed.indexOf('=')
+            if (eq > 0) cookieMap[trimmed.substring(0, eq).trim()] = trimmed
         }
 
-        val activeConn = conn ?: throw IllegalStateException("Terlalu banyak redirect")
+        var conn: HttpURLConnection? = null
+        var lastError: Exception? = null
+
+        for (attempt in 1..3) {
+            currentCoroutineContext().ensureActive()
+            if (attempt > 1) {
+                onProgress(0L, -1L, 0L, "Mencoba ulang koneksi ($attempt/3)...")
+                kotlinx.coroutines.delay(500L)
+            }
+            try {
+                var currentUrl = url
+                var currentReferer = referer
+                var redirects = 0
+                var connected: HttpURLConnection? = null
+
+                while (redirects < 8) {
+                    currentCoroutineContext().ensureActive()
+                    val cookieHeader = cookieMap.values.joinToString("; ")
+                    val nextConn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 10_000
+                        readTimeout = 25_000
+                        instanceFollowRedirects = false
+                        useCaches = false
+                        setRequestProperty("User-Agent", userAgent)
+                        setRequestProperty("Referer", currentReferer)
+                        setRequestProperty("Accept", "*/*")
+                        setRequestProperty("Accept-Encoding", "identity")
+                        setRequestProperty("Connection", "close")
+                        if (cookieHeader.isNotBlank()) {
+                            setRequestProperty("Cookie", cookieHeader)
+                        }
+                    }
+
+                    val code = nextConn.responseCode
+                    // Capture any Set-Cookie headers across redirects
+                    nextConn.headerFields["Set-Cookie"]?.forEach { setCookie ->
+                        val pair = setCookie.substringBefore(';').trim()
+                        val eq = pair.indexOf('=')
+                        if (eq > 0) cookieMap[pair.substring(0, eq).trim()] = pair
+                    }
+
+                    if (code in listOf(301, 302, 303, 307, 308)) {
+                        val location = nextConn.getHeaderField("Location")
+                        nextConn.disconnect()
+                        if (location.isNullOrBlank()) {
+                            throw IllegalStateException("Redirect tanpa URL tujuan (HTTP $code)")
+                        }
+                        currentReferer = currentUrl
+                        currentUrl = URL(URL(currentUrl), location).toString()
+                        redirects++
+                        onProgress(0L, -1L, 0L, "Mengalihkan ke server file...")
+                        continue
+                    }
+                    if (code !in 200..299) {
+                        nextConn.disconnect()
+                        throw IllegalStateException("Server menolak unduhan (HTTP $code)")
+                    }
+                    val contentType = nextConn.contentType.orEmpty().lowercase()
+                    if (contentType.contains("text/html")) {
+                        nextConn.disconnect()
+                        throw IllegalStateException("Link unduhan kedaluwarsa, silakan coba unduh lagi")
+                    }
+                    connected = nextConn
+                    break
+                }
+
+                if (connected != null) {
+                    conn = connected
+                    break
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                if (e is IllegalStateException) throw e
+            }
+        }
+
+        val activeConn = conn ?: throw (lastError ?: IllegalStateException("Gagal terhubung ke server SFile"))
         val targetDir = appScriptsDir()
         val tempFile = File(targetDir, "$fileName.part")
         val finalFile = File(targetDir, fileName)
