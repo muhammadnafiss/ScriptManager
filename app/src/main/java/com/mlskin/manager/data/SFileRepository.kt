@@ -31,9 +31,26 @@ class SFileRepository(private val context: Context) {
         const val ALL_SOURCES_ID = "__ALL__"
         const val DEFAULT_RYUU_ID = "6926871705141054"
         const val DEFAULT_RYUU_URL = "https://sfile.co/user/6926871705141054/files"
+        const val DEFAULT_JULIUS_ID = "7850401769749814"
+        const val DEFAULT_JULIUS_URL = "https://sfile.co/user/7850401769749814/files"
         const val DOWNLOAD_SUBDIR = "SFileScripts"
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+        fun defaultSources(): List<SFileSource> = listOf(
+            SFileSource(
+                id = DEFAULT_RYUU_ID,
+                name = "Ryuu's Files",
+                baseUrl = DEFAULT_RYUU_URL,
+                isDefault = true
+            ),
+            SFileSource(
+                id = DEFAULT_JULIUS_ID,
+                name = "Julius's Files",
+                baseUrl = DEFAULT_JULIUS_URL,
+                isDefault = true
+            )
+        )
     }
 
     private val json = Json {
@@ -52,30 +69,24 @@ class SFileRepository(private val context: Context) {
         File(cacheDir, "cache_${sourceId.replace(Regex("[^A-Za-z0-9_-]"), "_")}.json")
 
     suspend fun loadSources(): List<SFileSource> = withContext(Dispatchers.IO) {
+        val defaults = defaultSources()
         if (!sourcesFile.exists()) {
-            val initial = listOf(
-                SFileSource(
-                    id = DEFAULT_RYUU_ID,
-                    name = "Ryuu's Files (ML Scripts)",
-                    baseUrl = DEFAULT_RYUU_URL,
-                    isDefault = true
-                )
-            )
-            saveSources(initial)
-            return@withContext initial
+            saveSources(defaults)
+            return@withContext defaults
         }
-        runCatching {
+        val existing = runCatching {
             json.decodeFromString<List<SFileSource>>(sourcesFile.readText())
-        }.getOrElse {
-            listOf(
-                SFileSource(
-                    id = DEFAULT_RYUU_ID,
-                    name = "Ryuu's Files (ML Scripts)",
-                    baseUrl = DEFAULT_RYUU_URL,
-                    isDefault = true
-                )
-            )
+        }.getOrElse { defaults }
+
+        // Ensure all built-in default sources (Ryuu & Julius) are present even for upgraded installs
+        val existingIds = existing.map { it.id }.toHashSet()
+        val missingDefaults = defaults.filter { it.id !in existingIds }
+        if (missingDefaults.isNotEmpty()) {
+            val merged = existing + missingDefaults
+            saveSources(merged)
+            return@withContext merged
         }
+        existing
     }
 
     suspend fun saveSources(sources: List<SFileSource>) = withContext(Dispatchers.IO) {

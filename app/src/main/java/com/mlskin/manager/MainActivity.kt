@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -42,8 +43,10 @@ import com.mlskin.manager.ui.screens.CatalogScreen
 import com.mlskin.manager.ui.screens.HistoryScreen
 import com.mlskin.manager.ui.screens.InstallScreen
 import com.mlskin.manager.ui.screens.SettingsScreen
+import com.mlskin.manager.ui.theme.GoldPrimary
 import com.mlskin.manager.ui.theme.MLSkinManagerTheme
 import com.mlskin.manager.ui.theme.OutlineSubtle
+import com.mlskin.manager.ui.theme.TextSecondary
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,6 +84,13 @@ private fun ScriptManagerApp(
         bottomBar = {
             Column {
                 HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
+                val navColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = GoldPrimary,
+                    selectedTextColor = GoldPrimary,
+                    unselectedIconColor = TextSecondary,
+                    unselectedTextColor = TextSecondary,
+                    indicatorColor = GoldPrimary.copy(alpha = 0.14f)
+                )
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp
@@ -94,7 +104,8 @@ private fun ScriptManagerApp(
                                 contentDescription = "Katalog"
                             )
                         },
-                        label = { Text("Katalog", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        label = { Text("Katalog", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                        colors = navColors
                     )
                     NavigationBarItem(
                         selected = selectedTab == 1,
@@ -113,7 +124,8 @@ private fun ScriptManagerApp(
                                 )
                             }
                         },
-                        label = { Text("Pasang", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        label = { Text("Pasang", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                        colors = navColors
                     )
                     NavigationBarItem(
                         selected = selectedTab == 2,
@@ -132,7 +144,8 @@ private fun ScriptManagerApp(
                                 )
                             }
                         },
-                        label = { Text("Terpasang", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        label = { Text("Terpasang", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                        colors = navColors
                     )
                     NavigationBarItem(
                         selected = selectedTab == 3,
@@ -143,7 +156,8 @@ private fun ScriptManagerApp(
                                 contentDescription = "Setelan"
                             )
                         },
-                        label = { Text("Setelan", fontSize = 11.sp, maxLines = 1, softWrap = false) }
+                        label = { Text("Setelan", fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                        colors = navColors
                     )
                 }
             }

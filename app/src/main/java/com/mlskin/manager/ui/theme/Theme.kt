@@ -5,21 +5,21 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val BgObsidian = Color(0xFF0F111A)
-val SurfaceCard = Color(0xFF171B29)
-val SurfaceElevated = Color(0xFF21273A)
+val BgObsidian = Color(0xFF0B0E17)
+val SurfaceCard = Color(0xFF141927)
+val SurfaceElevated = Color(0xFF1C2336)
 val GoldPrimary = Color(0xFFF5B942)
 val GoldOnPrimary = Color(0xFF1A1200)
 val IndigoSecondary = Color(0xFF6C8CFF)
 val EmeraldSuccess = Color(0xFF2BD47D)
 val CrimsonError = Color(0xFFFF5A6E)
-val TextPrimary = Color(0xFFF2F4FA)
-val TextSecondary = Color(0xFF9AA4BF)
-val OutlineSubtle = Color(0xFF2D354D)
+val TextPrimary = Color(0xFFF3F6FC)
+val TextSecondary = Color(0xFF8E9AB5)
+val OutlineSubtle = Color(0xFF222B42)
 
 // Unified accent aliases for SFile Catalog components
 val PrimaryCyan = Color(0xFF38BDF8)
-val PrimaryBlue = Color(0xFF0C76D0)
+val PrimaryBlue = Color(0xFF1D74E8)
 val AccentAmber = Color(0xFFF59E0B)
 
 private val DarkColorScheme = darkColorScheme(

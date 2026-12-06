@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -53,21 +53,17 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,10 +78,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -105,12 +104,12 @@ import com.mlskin.manager.ui.CatalogSubTab
 import com.mlskin.manager.ui.SFileUiState
 import com.mlskin.manager.ui.SFileViewModel
 import com.mlskin.manager.ui.theme.AccentAmber
-import com.mlskin.manager.ui.theme.EmeraldSuccess
 import com.mlskin.manager.ui.theme.BgObsidian
-import com.mlskin.manager.ui.theme.OutlineSubtle
 import com.mlskin.manager.ui.theme.CrimsonError
+import com.mlskin.manager.ui.theme.EmeraldSuccess
 import com.mlskin.manager.ui.theme.GoldOnPrimary
 import com.mlskin.manager.ui.theme.GoldPrimary
+import com.mlskin.manager.ui.theme.OutlineSubtle
 import com.mlskin.manager.ui.theme.PrimaryBlue
 import com.mlskin.manager.ui.theme.PrimaryCyan
 import com.mlskin.manager.ui.theme.SurfaceCard
@@ -139,99 +138,249 @@ private val QUICK_TAGS = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CatalogScreen(viewModel: SFileViewModel, onInstallDownloadedScript: (DownloadedScript) -> Unit) {
+fun CatalogScreen(
+    viewModel: SFileViewModel,
+    onInstallDownloadedScript: (DownloadedScript) -> Unit
+) {
     val state by viewModel.uiState.collectAsState()
     var showAddSourceDialog by remember { mutableStateOf(false) }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(BgObsidian)
     ) {
-        // Top 3-way sub-tab bar for Katalog: Jelajah | Sumber | Unduhan
-        Surface(
-            color = SurfaceCard,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(BgObsidian)
-                    .padding(3.dp),
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Compact Top Bar + Pill Sub-Tabs
+            Surface(
+                color = SurfaceCard,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                val subTabs = listOf(
-                    CatalogSubTab.BROWSE to "Jelajah",
-                    CatalogSubTab.SOURCES to "Sumber (${state.sources.size})",
-                    CatalogSubTab.DOWNLOADS to if (state.activeDownloads.isNotEmpty()) {
-                        "Unduhan (${state.activeDownloads.size}↓)"
-                    } else {
-                        "Unduhan (${state.downloadedScripts.size})"
-                    }
-                )
-                subTabs.forEach { (tab, label) ->
-                    val selected = state.activeTab == tab
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { viewModel.selectTab(tab) },
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (selected) PrimaryBlue else Color.Transparent
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Script Manager",
+                            color = TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1
+                        )
+                        // Compact count badge
+                        val totalCount = maxOf(state.totalFilesRemote, state.mergedItems.size)
+                        val countLabel = if (state.searchQuery.isNotBlank() || state.selectedTag != null) {
+                            "${formatNumber(state.displayedItems.size)} cocok"
+                        } else {
+                            "${formatNumber(totalCount)} script"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = PrimaryCyan.copy(alpha = 0.14f)
+                        ) {
                             Text(
-                                text = label,
-                                color = if (selected) Color.White else TextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
+                                text = countLabel,
+                                color = PrimaryCyan,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                maxLines = 1
                             )
+                        }
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        if (state.activeTab == CatalogSubTab.SOURCES) {
+                            Surface(
+                                modifier = Modifier
+                                    .height(32.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showAddSourceDialog = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = GoldPrimary
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = GoldOnPrimary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Tambah",
+                                        color = GoldOnPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = SurfaceElevated,
+                                border = BorderStroke(1.dp, OutlineSubtle)
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        when {
+                                            state.activeTab == CatalogSubTab.DOWNLOADS -> viewModel.refreshDownloads()
+                                            state.isSyncing -> viewModel.stopSync()
+                                            else -> viewModel.startQuickUpdate()
+                                        }
+                                    },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (state.isSyncing && state.activeTab == CatalogSubTab.BROWSE) {
+                                            Icons.Rounded.Stop
+                                        } else {
+                                            Icons.Rounded.Refresh
+                                        },
+                                        contentDescription = "Refresh",
+                                        tint = if (state.isSyncing && state.activeTab == CatalogSubTab.BROWSE) {
+                                            CrimsonError
+                                        } else {
+                                            PrimaryCyan
+                                        },
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Slim 3-way sub-tab strip
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BgObsidian)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        val subTabs = listOf(
+                            CatalogSubTab.BROWSE to "Jelajah",
+                            CatalogSubTab.SOURCES to "Sumber (${state.sources.size})",
+                            CatalogSubTab.DOWNLOADS to if (state.activeDownloads.isNotEmpty()) {
+                                "Unduhan (${state.activeDownloads.size}↓)"
+                            } else {
+                                "Unduhan (${state.downloadedScripts.size})"
+                            }
+                        )
+                        subTabs.forEach { (tab, label) ->
+                            val selected = state.activeTab == tab
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.selectTab(tab) },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) SurfaceElevated else Color.Transparent,
+                                border = if (selected) BorderStroke(1.dp, PrimaryCyan.copy(alpha = 0.35f)) else null
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) TextPrimary else TextSecondary,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
+            HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
+
+            Box(modifier = Modifier.weight(1f)) {
+                when (state.activeTab) {
+                    CatalogSubTab.BROWSE -> BrowseTab(
+                        state = state,
+                        onSearchChange = viewModel::onSearchQueryChange,
+                        onTagSelect = viewModel::onQuickTagSelect,
+                        onSourceFilterSelect = viewModel::selectSourceFilter,
+                        onSortSelect = viewModel::selectSortOption,
+                        onFullSync = viewModel::startFullSync,
+                        onStopSync = viewModel::stopSync,
+                        onLoadPage = viewModel::loadPage,
+                        onItemClick = viewModel::openFileDetail,
+                        onDirectDownload = viewModel::openInAppDownloader
+                    )
+
+                    CatalogSubTab.SOURCES -> SourcesTab(
+                        sources = state.sources,
+                        selectedFilterId = state.selectedSourceFilter,
+                        onSelectFilter = viewModel::selectSourceFilter,
+                        onDeleteSource = viewModel::deleteSource,
+                        onOpenAddDialog = { showAddSourceDialog = true }
+                    )
+
+                    CatalogSubTab.DOWNLOADS -> DownloadsTab(
+                        activeDownloads = state.activeDownloads,
+                        downloads = state.downloadedScripts,
+                        onCancelDownload = viewModel::cancelDownload,
+                        onInstallScript = onInstallDownloadedScript
+                    )
+                }
+            }
         }
-        HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
 
-        Box(modifier = Modifier.weight(1f)) {
-            when (state.activeTab) {
-                CatalogSubTab.BROWSE -> BrowseTab(
-                    state = state,
-                    onSearchChange = viewModel::onSearchQueryChange,
-                    onTagSelect = viewModel::onQuickTagSelect,
-                    onSourceFilterSelect = viewModel::selectSourceFilter,
-                    onSortSelect = viewModel::selectSortOption,
-                    onEnrichDates = viewModel::enrichVisibleDatesNow,
-                    onQuickUpdate = viewModel::startQuickUpdate,
-                    onFullSync = viewModel::startFullSync,
-                    onStopSync = viewModel::stopSync,
-                    onLoadPage = viewModel::loadPage,
-                    onItemClick = viewModel::openFileDetail,
-                    onDirectDownload = viewModel::openInAppDownloader,
-                    onClearBanner = viewModel::clearBanner
-                )
-
-                CatalogSubTab.SOURCES -> SourcesTab(
-                    sources = state.sources,
-                    selectedFilterId = state.selectedSourceFilter,
-                    onSelectFilter = viewModel::selectSourceFilter,
-                    onDeleteSource = viewModel::deleteSource,
-                    onOpenAddDialog = { showAddSourceDialog = true }
-                )
-
-                CatalogSubTab.DOWNLOADS -> DownloadsTab(
-                    activeDownloads = state.activeDownloads,
-                    downloads = state.downloadedScripts,
-                    onRefresh = viewModel::refreshDownloads,
-                    onCancelDownload = viewModel::cancelDownload,
-                    onInstallScript = onInstallDownloadedScript
-                )
+        // Floating compact status/error pill (never shrinks the list!)
+        val bannerText = state.errorMessage ?: state.statusBanner
+        val isError = state.errorMessage != null
+        if (bannerText != null) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = if (isError) Color(0xFF3B151D) else Color(0xFF102A22),
+                border = BorderStroke(
+                    1.dp,
+                    if (isError) CrimsonError.copy(alpha = 0.55f) else EmeraldSuccess.copy(alpha = 0.5f)
+                ),
+                shadowElevation = 6.dp
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = bannerText,
+                        color = if (isError) Color(0xFFFFB4BE) else Color(0xFF86EFAC),
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = viewModel::clearBanner,
+                        modifier = Modifier.size(22.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Tutup",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -289,244 +438,201 @@ private fun BrowseTab(
     onTagSelect: (String?) -> Unit,
     onSourceFilterSelect: (String) -> Unit,
     onSortSelect: (SortOption) -> Unit,
-    onEnrichDates: () -> Unit,
-    onQuickUpdate: () -> Unit,
     onFullSync: () -> Unit,
     onStopSync: () -> Unit,
     onLoadPage: (Int) -> Unit,
     onItemClick: (SFileItem) -> Unit,
-    onDirectDownload: (SFileItem) -> Unit,
-    onClearBanner: () -> Unit
+    onDirectDownload: (SFileItem) -> Unit
 ) {
     val displayed = state.displayedItems
-    val headerTitle = if (state.isAllSourcesMode) {
-        "Semua Sumber (${state.sources.size})"
-    } else {
-        state.activeSource?.name ?: "SFile Script Downloader"
-    }
+    var showSortMenu by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Header
+        // Slim Search + Sort + Filter Controls (~88dp total!)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SurfaceCard)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .background(SurfaceCard.copy(alpha = 0.65f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Single Row: Pill Search Input + Compact Sort Dropdown
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = headerTitle,
-                        color = TextPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    val totalStr = formatNumber(maxOf(state.totalFilesRemote, state.mergedItems.size))
-                    val indexedStr = formatNumber(displayed.size)
-                    Text(
-                        text = "Ditampilkan: $indexedStr / $totalStr file (${state.indexedPages}/${state.totalPages} hal)",
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = SurfaceElevated,
-                    border = BorderStroke(1.dp, OutlineSubtle)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = BgObsidian,
+                    border = BorderStroke(
+                        1.dp,
+                        if (state.searchQuery.isNotEmpty()) PrimaryCyan.copy(alpha = 0.6f) else OutlineSubtle
+                    )
                 ) {
-                    IconButton(
-                        onClick = { if (state.isSyncing) onStopSync() else onQuickUpdate() },
-                        modifier = Modifier.size(38.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = if (state.isSyncing) Icons.Rounded.Stop else Icons.Rounded.Refresh,
-                            contentDescription = if (state.isSyncing) "Hentikan Sync" else "Update Terbaru",
-                            tint = if (state.isSyncing) CrimsonError else PrimaryCyan,
-                            modifier = Modifier.size(20.dp)
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = PrimaryCyan,
+                            modifier = Modifier.size(18.dp)
                         )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Search Bar
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = onSearchChange,
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = {
-                    Text(
-                        "Cari script di semua sumber...",
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = PrimaryCyan)
-                },
-                trailingIcon = {
-                    if (state.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Hapus", tint = TextSecondary)
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = PrimaryCyan,
-                    unfocusedBorderColor = OutlineSubtle,
-                    focusedContainerColor = BgObsidian,
-                    unfocusedContainerColor = BgObsidian,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                )
-            )
-
-            // Source Filter Chips (when multiple sources exist)
-            if (state.sources.size > 1) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = state.isAllSourcesMode,
-                        onClick = { onSourceFilterSelect(SFileRepository.ALL_SOURCES_ID) },
-                        label = { Text("Semua (${state.sources.size})", fontSize = 11.sp, maxLines = 1) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = EmeraldSuccess.copy(alpha = 0.2f),
-                            selectedLabelColor = EmeraldSuccess,
-                            containerColor = SurfaceElevated,
-                            labelColor = TextSecondary
-                        ),
-                        border = BorderStroke(
-                            1.dp,
-                            if (state.isAllSourcesMode) EmeraldSuccess else OutlineSubtle
-                        )
-                    )
-                    state.sources.forEach { src ->
-                        val selected = state.selectedSourceFilter == src.id
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSourceFilterSelect(src.id) },
-                            label = {
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (state.searchQuery.isEmpty()) {
                                 Text(
-                                    src.name.substringBefore(" (").take(18),
-                                    fontSize = 11.sp,
+                                    text = "Cari hero atau skin...",
+                                    color = TextSecondary,
+                                    fontSize = 13.sp,
                                     maxLines = 1
                                 )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = EmeraldSuccess.copy(alpha = 0.2f),
-                                selectedLabelColor = EmeraldSuccess,
-                                containerColor = SurfaceElevated,
-                                labelColor = TextSecondary
-                            ),
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) EmeraldSuccess else OutlineSubtle
+                            }
+                            BasicTextField(
+                                value = state.searchQuery,
+                                onValueChange = onSearchChange,
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    color = TextPrimary,
+                                    fontSize = 13.sp
+                                ),
+                                cursorBrush = SolidColor(PrimaryCyan),
+                                modifier = Modifier.fillMaxWidth()
                             )
-                        )
+                        }
+                        if (state.searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Hapus",
+                                tint = TextSecondary,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { onSearchChange("") }
+                            )
+                        }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Symmetrical 4-Column Segmented Sort Bar
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                color = BgObsidian,
-                border = BorderStroke(1.dp, OutlineSubtle)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val sortLabels = listOf(
-                        SortOption.NEWEST to "Terbaru",
-                        SortOption.OLDEST to "Terlama",
-                        SortOption.NAME_ASC to "A–Z",
-                        SortOption.NAME_DESC to "Z–A"
-                    )
-                    sortLabels.forEach { (option, shortLabel) ->
-                        val selected = state.sortOption == option
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(30.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onSortSelect(option) },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (selected) PrimaryBlue else Color.Transparent
+                // Compact Sort Button + Dropdown
+                Box {
+                    val shortSortLabel = when (state.sortOption) {
+                        SortOption.NEWEST -> "Terbaru"
+                        SortOption.OLDEST -> "Terlama"
+                        SortOption.NAME_ASC -> "A–Z"
+                        SortOption.NAME_DESC -> "Z–A"
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { showSortMenu = true },
+                        shape = RoundedCornerShape(20.dp),
+                        color = SurfaceElevated,
+                        border = BorderStroke(1.dp, OutlineSubtle)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = shortLabel,
-                                    color = if (selected) Color.White else TextSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.SwapVert,
+                                contentDescription = "Sortir",
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = shortSortLabel,
+                                color = TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
+                        containerColor = SurfaceElevated
+                    ) {
+                        SortOption.entries.forEach { option ->
+                            val selected = state.sortOption == option
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = option.label,
+                                        color = if (selected) GoldPrimary else TextPrimary,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = 13.sp
+                                    )
+                                },
+                                onClick = {
+                                    onSortSelect(option)
+                                    showSortMenu = false
+                                }
+                            )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Quick filter chips
+            // Single Slim Horizontal Filter Strip (Sources + Skin Tiers)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                QUICK_TAGS.forEach { tag ->
-                    val selected = state.selectedTag == tag
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onTagSelect(tag) },
-                        label = { Text(tag, fontSize = 11.sp, maxLines = 1) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryCyan.copy(alpha = 0.2f),
-                            selectedLabelColor = PrimaryCyan,
-                            containerColor = SurfaceElevated,
-                            labelColor = TextSecondary
-                        ),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (selected) PrimaryCyan else OutlineSubtle
+                if (state.sources.size > 1) {
+                    SlimPill(
+                        label = "Semua",
+                        selected = state.isAllSourcesMode,
+                        accent = EmeraldSuccess,
+                        onClick = { onSourceFilterSelect(SFileRepository.ALL_SOURCES_ID) }
+                    )
+                    state.sources.forEach { src ->
+                        SlimPill(
+                            label = src.name.substringBefore("'s").substringBefore(" (").take(14),
+                            selected = state.selectedSourceFilter == src.id,
+                            accent = EmeraldSuccess,
+                            onClick = { onSourceFilterSelect(src.id) }
                         )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 2.dp)
+                            .width(1.dp)
+                            .height(16.dp)
+                            .background(OutlineSubtle)
+                    )
+                }
+
+                QUICK_TAGS.forEach { tag ->
+                    SlimPill(
+                        label = tag,
+                        selected = state.selectedTag == tag,
+                        accent = PrimaryCyan,
+                        onClick = { onTagSelect(tag) }
                     )
                 }
             }
         }
         HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
 
-        // Sync Banner / Progress
+        // Slim Sync Strip (only when syncing or incomplete index)
         if (state.isSyncing && state.syncProgress != null) {
             val prog = state.syncProgress
             val fraction = if (prog.totalPages > 0) {
@@ -534,10 +640,10 @@ private fun BrowseTab(
             } else 0f
 
             Surface(
-                color = PrimaryBlue.copy(alpha = 0.18f),
+                color = PrimaryBlue.copy(alpha = 0.16f),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -546,22 +652,30 @@ private fun BrowseTab(
                         Text(
                             text = prog.message,
                             color = TextPrimary,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(
-                            onClick = onStopSync,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) {
-                            Text("Stop", color = CrimsonError, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Stop",
+                            color = CrimsonError,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onStopSync)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
                     LinearProgressIndicator(
                         progress = { fraction },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
+                            .height(4.dp)
                             .clip(RoundedCornerShape(4.dp)),
                         color = PrimaryCyan,
                         trackColor = SurfaceElevated
@@ -570,170 +684,63 @@ private fun BrowseTab(
             }
         } else if (state.totalPages > 1 && state.indexedPages < state.totalPages) {
             Surface(
-                color = SurfaceElevated,
+                color = SurfaceElevated.copy(alpha = 0.75f),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Indeks belum lengkap (${state.indexedPages}/${state.totalPages} hal)",
-                            color = TextPrimary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Sync semua halaman agar pencarian mencakup seluruh ${formatNumber(state.totalFilesRemote)} file.",
-                            color = TextSecondary,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = onFullSync,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Sync,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp),
-                            tint = Color.White
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Sync Semua", fontSize = 12.sp, color = Color.White)
-                    }
-                }
-            }
-        }
-
-        // Status / Error Banner
-        val bannerText = state.errorMessage ?: state.statusBanner
-        val isError = state.errorMessage != null
-        if (bannerText != null) {
-            Surface(
-                color = if (isError) CrimsonError.copy(alpha = 0.16f) else EmeraldSuccess.copy(alpha = 0.16f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = bannerText,
-                        color = if (isError) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
-                        fontSize = 12.sp,
+                        text = "Indeks ${state.indexedPages}/${state.totalPages} hal • Sync agar semua file bisa dicari",
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = onClearBanner, modifier = Modifier.size(24.dp)) {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = "Tutup",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(16.dp)
-                        )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onFullSync),
+                        shape = RoundedCornerShape(8.dp),
+                        color = PrimaryBlue
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Sync,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Sync",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Results count row when searching
-        if (state.searchQuery.isNotBlank() || state.selectedTag != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Ditemukan ${formatNumber(displayed.size)} file",
-                    color = PrimaryCyan,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (state.selectedTag != null) {
-                    Text(
-                        text = "Filter: ${state.selectedTag}",
-                        color = TextSecondary,
-                        fontSize = 11.sp
-                    )
-                }
-            }
-        }
-
-        // Table Column Header Bar (aligned pixel-for-pixel with FileItemCard columns)
-        Surface(
-            color = SurfaceElevated.copy(alpha = 0.75f),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "NAMA SCRIPT & SUMBER",
-                    color = TextSecondary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .width(78.dp)
-                        .clickable(onClick = onEnrichDates),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    if (state.isEnrichingDates) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(10.dp),
-                            strokeWidth = 1.5.dp,
-                            color = PrimaryCyan
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
-                    Text(
-                        text = "TGL UPLOAD",
-                        color = TextSecondary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Box(
-                    modifier = Modifier.width(36.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "UNDUH",
-                        color = TextSecondary,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-
-        // Main File List
+        // Main Spacious Script List
         Box(modifier = Modifier.weight(1f)) {
             if (state.isLoadingPage && displayed.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = PrimaryCyan)
+                        CircularProgressIndicator(color = GoldPrimary, strokeWidth = 2.5.dp)
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text("Memuat daftar script...", color = TextSecondary, fontSize = 13.sp)
+                        Text("Memuat katalog script...", color = TextSecondary, fontSize = 13.sp)
                     }
                 }
             } else if (displayed.isEmpty()) {
@@ -751,20 +758,21 @@ private fun BrowseTab(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (state.searchQuery.isNotBlank() || state.selectedTag != null) {
-                                "Tidak ada file cocok di indeks lokal."
+                                "Tidak ada script yang cocok"
                             } else {
-                                "Belum ada daftar file."
+                                "Belum ada daftar script"
                             },
                             color = TextPrimary,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.SemiBold
                         )
                         if (state.indexedPages < state.totalPages && (state.searchQuery.isNotBlank() || state.selectedTag != null)) {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Ketuk 'Sync Semua' di atas untuk mencari di seluruh ${state.totalPages} halaman.",
+                                text = "Ketuk 'Sync' di atas untuk mengindeks seluruh ${state.totalPages} halaman.",
                                 color = TextSecondary,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -772,7 +780,7 @@ private fun BrowseTab(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 72.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(items = displayed, key = { "${it.sourceId}_${it.id}" }) { item ->
@@ -784,7 +792,6 @@ private fun BrowseTab(
                         )
                     }
 
-                    // Show pagination controls when browsing a single source without search
                     if (!state.isAllSourcesMode && state.searchQuery.isBlank() && state.selectedTag == null && state.totalPages > 1) {
                         item(key = "pagination_bar") {
                             PaginationBar(
@@ -802,9 +809,41 @@ private fun BrowseTab(
 }
 
 @Composable
+private fun SlimPill(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) accent.copy(alpha = 0.2f) else BgObsidian,
+        border = BorderStroke(1.dp, if (selected) accent else OutlineSubtle)
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 11.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = if (selected) accent else TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
 private fun HeroAvatar(
     title: String,
-    sizeDp: Int = 40
+    sizeDp: Int = 46
 ) {
     val context = LocalContext.current
     val heroMatch = remember(title) { HeroIconRepository.matchHero(context, title) }
@@ -822,11 +861,11 @@ private fun HeroAvatar(
 
     Surface(
         modifier = Modifier.size(sizeDp.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = PrimaryBlue.copy(alpha = 0.2f),
+        shape = RoundedCornerShape(12.dp),
+        color = SurfaceElevated,
         border = BorderStroke(
             width = 1.dp,
-            color = if (bitmap != null) PrimaryCyan.copy(alpha = 0.45f) else OutlineSubtle
+            color = if (bitmap != null) GoldPrimary.copy(alpha = 0.45f) else OutlineSubtle
         )
     ) {
         val loaded = bitmap
@@ -843,7 +882,7 @@ private fun HeroAvatar(
                     imageVector = Icons.Rounded.FolderZip,
                     contentDescription = null,
                     tint = PrimaryCyan,
-                    modifier = Modifier.size((sizeDp * 0.52f).dp)
+                    modifier = Modifier.size((sizeDp * 0.48f).dp)
                 )
             }
         }
@@ -861,30 +900,33 @@ private fun FileItemCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = SurfaceCard),
         border = BorderStroke(1.dp, OutlineSubtle)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            HeroAvatar(title = item.title, sizeDp = 40)
+            HeroAvatar(title = item.title, sizeDp = 46)
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 Text(
                     text = item.title,
                     color = TextPrimary,
-                    fontSize = 13.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = 17.sp
+                    lineHeight = 18.sp
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -893,87 +935,82 @@ private fun FileItemCard(
                         text = item.size,
                         color = PrimaryCyan,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
+
                     if (showSourceBadge && item.sourceName.isNotBlank()) {
                         Surface(
                             color = SurfaceElevated,
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = item.sourceName.substringBefore("'s").substringBefore(" (").take(14),
+                                text = item.sourceName.substringBefore("'s").substringBefore(" (").take(12),
                                 color = TextSecondary,
                                 fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                                 maxLines = 1
                             )
                         }
                     }
-                }
-            }
 
-            // Upload Date Column
-            Column(
-                modifier = Modifier.width(78.dp),
-                horizontalAlignment = Alignment.End
-            ) {
-                if (!item.uploadDate.isNullOrBlank()) {
-                    val ageDays = if (item.uploadTimestamp > 0L) {
-                        ((System.currentTimeMillis() - item.uploadTimestamp) / 86_400_000L).coerceAtLeast(0L)
-                    } else 999L
-                    val badgeColor = when {
-                        ageDays <= 30L -> EmeraldSuccess
-                        ageDays <= 180L -> AccentAmber
-                        else -> TextSecondary
+                    // Compact Upload Date Pill with Freshness Dot
+                    val dateColor: Color
+                    val dateLabel: String
+                    if (!item.uploadDate.isNullOrBlank()) {
+                        val ageDays = if (item.uploadTimestamp > 0L) {
+                            ((System.currentTimeMillis() - item.uploadTimestamp) / 86_400_000L).coerceAtLeast(0L)
+                        } else 999L
+                        dateColor = when {
+                            ageDays <= 30L -> EmeraldSuccess
+                            ageDays <= 180L -> AccentAmber
+                            else -> TextSecondary
+                        }
+                        dateLabel = formatShortIsoDate(item.uploadDate)
+                    } else {
+                        dateColor = TextSecondary
+                        dateLabel = "Hal. ${item.page}"
                     }
-                    Text(
-                        text = formatShortIsoDate(item.uploadDate),
-                        color = badgeColor,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = when {
-                            ageDays <= 7L -> "Baru"
-                            ageDays <= 30L -> "< 1 bln"
-                            else -> "Hal. ${item.page}"
-                        },
-                        color = badgeColor.copy(alpha = 0.8f),
-                        fontSize = 9.sp,
-                        maxLines = 1
-                    )
-                } else {
-                    Text(
-                        text = "Hal. ${item.page}",
-                        color = TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = if (item.page <= 2) "Terbaru" else "Indeks",
-                        color = TextSecondary.copy(alpha = 0.7f),
-                        fontSize = 9.sp
-                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(dateColor)
+                        )
+                        Text(
+                            text = dateLabel,
+                            color = dateColor,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
-            Surface(
+            Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(38.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onDownloadClick),
-                color = PrimaryBlue,
-                shape = CircleShape
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Download,
-                        contentDescription = "Download",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(PrimaryBlue, PrimaryCyan)
+                        )
                     )
-                }
+                    .clickable(onClick = onDownloadClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = "Download",
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp)
+                )
             }
         }
     }
@@ -989,7 +1026,7 @@ private fun PaginationBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 12.dp),
+            .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1042,7 +1079,7 @@ private fun FileDetailSheetContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            HeroAvatar(title = detail?.fileName ?: item.title, sizeDp = 50)
+            HeroAvatar(title = detail?.fileName ?: item.title, sizeDp = 54)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = detail?.fileName ?: item.title,
@@ -1050,7 +1087,7 @@ private fun FileDetailSheetContent(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = item.url,
                     color = PrimaryCyan,
@@ -1069,7 +1106,7 @@ private fun FileDetailSheetContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.padding(vertical = 12.dp)
             ) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = PrimaryCyan)
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = GoldPrimary)
                 Text("Mengambil detail & isi arsip...", color = TextSecondary, fontSize = 13.sp)
             }
         } else if (error != null) {
@@ -1187,238 +1224,181 @@ private fun SourcesTab(
     onOpenAddDialog: () -> Unit
 ) {
     val isAllSelected = selectedFilterId == SFileRepository.ALL_SOURCES_ID
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Symmetrical Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SurfaceCard)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Sumber Link SFile",
-                    color = TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "Otomatis digabung di tabel utama",
-                    color = TextSecondary,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 72.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item(key = "all_sources_card") {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectFilter(SFileRepository.ALL_SOURCES_ID) },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isAllSelected) EmeraldSuccess.copy(alpha = 0.14f) else SurfaceCard
+                ),
+                border = BorderStroke(1.dp, if (isAllSelected) EmeraldSuccess else OutlineSubtle)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(EmeraldSuccess.copy(alpha = 0.18f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            tint = EmeraldSuccess,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Semua Sumber (Gabungan)",
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Gabungkan seluruh script dari ${sources.size} sumber ke satu daftar",
+                            color = TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    if (isAllSelected) {
+                        Icon(
+                            Icons.Rounded.CheckCircle,
+                            contentDescription = "Aktif",
+                            tint = EmeraldSuccess,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
-            Button(
+        }
+
+        items(sources, key = { it.id }) { source ->
+            val isActive = source.id == selectedFilterId
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelectFilter(source.id) },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isActive) PrimaryBlue.copy(alpha = 0.16f) else SurfaceCard
+                ),
+                border = BorderStroke(1.dp, if (isActive) PrimaryCyan else OutlineSubtle)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(PrimaryBlue.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Link,
+                            contentDescription = null,
+                            tint = PrimaryCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = source.name,
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = source.baseUrl,
+                            color = PrimaryCyan,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        val metaText = if (source.totalFiles > 0) {
+                            "${formatNumber(source.totalFiles)} file • Terindeks ${source.indexedPages}/${source.totalPages} hal"
+                        } else {
+                            "Belum disinkronkan"
+                        }
+                        Text(metaText, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
+                    }
+
+                    if (isActive) {
+                        Icon(
+                            Icons.Rounded.CheckCircle,
+                            contentDescription = "Aktif",
+                            tint = EmeraldSuccess,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    if (!source.isDefault) {
+                        IconButton(
+                            onClick = { onDeleteSource(source.id) },
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = "Hapus",
+                                tint = CrimsonError,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "add_source_cta_card") {
+            Spacer(modifier = Modifier.height(4.dp))
+            OutlinedButton(
                 onClick = onOpenAddDialog,
-                modifier = Modifier.height(38.dp),
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.65f))
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = Color.White
+                    tint = GoldPrimary,
+                    modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Tambah",
-                    fontSize = 12.sp,
+                    text = "Tambah Link User SFile Baru",
+                    color = GoldPrimary,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
                     maxLines = 1,
                     softWrap = false
                 )
-            }
-        }
-        HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            item(key = "all_sources_card") {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectFilter(SFileRepository.ALL_SOURCES_ID) },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isAllSelected) EmeraldSuccess.copy(alpha = 0.14f) else SurfaceCard
-                    ),
-                    border = BorderStroke(1.dp, if (isAllSelected) EmeraldSuccess else OutlineSubtle)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(EmeraldSuccess.copy(alpha = 0.18f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Sync,
-                                contentDescription = null,
-                                tint = EmeraldSuccess,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Semua Sumber (Gabungan)",
-                                color = TextPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Gabungkan seluruh file dari ${sources.size} sumber ke satu tabel",
-                                color = TextSecondary,
-                                fontSize = 11.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (isAllSelected) {
-                            Icon(
-                                Icons.Rounded.CheckCircle,
-                                contentDescription = "Aktif",
-                                tint = EmeraldSuccess,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            items(sources, key = { it.id }) { source ->
-                val isActive = source.id == selectedFilterId
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onSelectFilter(source.id) },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isActive) PrimaryBlue.copy(alpha = 0.16f) else SurfaceCard
-                    ),
-                    border = BorderStroke(1.dp, if (isActive) PrimaryCyan else OutlineSubtle)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(PrimaryBlue.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Link,
-                                contentDescription = null,
-                                tint = PrimaryCyan,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = source.name,
-                                color = TextPrimary,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = source.baseUrl,
-                                color = PrimaryCyan,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            val metaText = if (source.totalFiles > 0) {
-                                "${formatNumber(source.totalFiles)} file • Terindeks ${source.indexedPages}/${source.totalPages} hal"
-                            } else {
-                                "Belum disinkronkan"
-                            }
-                            Text(metaText, color = TextSecondary, fontSize = 11.sp, maxLines = 1)
-                        }
-
-                        if (isActive) {
-                            Icon(
-                                Icons.Rounded.CheckCircle,
-                                contentDescription = "Aktif",
-                                tint = EmeraldSuccess,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        if (!source.isDefault) {
-                            IconButton(
-                                onClick = { onDeleteSource(source.id) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Delete,
-                                    contentDescription = "Hapus",
-                                    tint = CrimsonError,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item(key = "add_source_cta_card") {
-                Spacer(modifier = Modifier.height(4.dp))
-                OutlinedButton(
-                    onClick = onOpenAddDialog,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, PrimaryCyan.copy(alpha = 0.6f))
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = PrimaryCyan,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Tambah Link User SFile Baru",
-                        color = PrimaryCyan,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
             }
         }
     }
@@ -1434,13 +1414,13 @@ private fun AddSourceDialog(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = PrimaryCyan,
+        focusedBorderColor = GoldPrimary,
         unfocusedBorderColor = OutlineSubtle,
         focusedContainerColor = BgObsidian,
         unfocusedContainerColor = BgObsidian,
         focusedTextColor = TextPrimary,
         unfocusedTextColor = TextPrimary,
-        focusedLabelColor = PrimaryCyan,
+        focusedLabelColor = GoldPrimary,
         unfocusedLabelColor = TextSecondary
     )
 
@@ -1458,7 +1438,7 @@ private fun AddSourceDialog(
                 Icon(
                     imageVector = Icons.Rounded.Link,
                     contentDescription = null,
-                    tint = PrimaryCyan,
+                    tint = GoldPrimary,
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
@@ -1471,7 +1451,7 @@ private fun AddSourceDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Tempel link halaman file user SFile (contoh: https://sfile.co/user/6926871705141054/files) atau cukup ID user-nya.",
+                    text = "Tempel link halaman file user SFile (contoh: https://sfile.co/user/7850401769749814/files) atau cukup ID user-nya.",
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                     color = TextSecondary
@@ -1519,9 +1499,12 @@ private fun AddSourceDialog(
                 },
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = GoldPrimary,
+                    contentColor = GoldOnPrimary
+                )
             ) {
-                Text("Simpan", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("Simpan", fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         },
         dismissButton = {
@@ -1541,264 +1524,221 @@ private fun AddSourceDialog(
 private fun DownloadsTab(
     activeDownloads: List<ActiveDownload>,
     downloads: List<DownloadedScript>,
-    onRefresh: () -> Unit,
     onCancelDownload: (Long) -> Unit,
     onInstallScript: (DownloadedScript) -> Unit
 ) {
     val context = LocalContext.current
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(SurfaceCard)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "File Terunduh",
-                    color = TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+    if (activeDownloads.isEmpty() && downloads.isEmpty()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.DownloadDone,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(44.dp)
                 )
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Ketuk 'Pasang' untuk langsung install ke MLBB",
+                    text = "Belum ada script yang diunduh",
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Unduh script dari tab Jelajah, lalu ketuk 'Pasang' di sini.",
                     color = TextSecondary,
                     fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    textAlign = TextAlign.Center
                 )
             }
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = SurfaceElevated,
-                border = BorderStroke(1.dp, OutlineSubtle)
-            ) {
-                IconButton(
-                    onClick = onRefresh,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.Refresh,
-                        contentDescription = "Refresh",
-                        tint = PrimaryCyan,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
         }
-        HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
-
-        if (activeDownloads.isEmpty() && downloads.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.DownloadDone,
-                        contentDescription = null,
-                        tint = TextSecondary,
-                        modifier = Modifier.size(44.dp)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 72.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (activeDownloads.isNotEmpty()) {
+                item(key = "active_header") {
                     Text(
-                        text = "Belum ada file yang diunduh",
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "File yang diunduh lewat aplikasi ini akan muncul di sini.",
-                        color = TextSecondary,
-                        fontSize = 12.sp
+                        text = "Sedang Mengunduh (${activeDownloads.size})",
+                        color = PrimaryCyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                     )
                 }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (activeDownloads.isNotEmpty()) {
-                    item(key = "active_header") {
-                        Text(
-                            text = "Sedang Mengunduh (${activeDownloads.size})",
-                            color = PrimaryCyan,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                        )
-                    }
-                    items(activeDownloads, key = { "active_${it.downloadId}" }) { active ->
-                        Card(
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = PrimaryBlue.copy(alpha = 0.14f)),
-                            border = BorderStroke(1.dp, PrimaryCyan.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
+                items(activeDownloads, key = { "active_${it.downloadId}" }) { active ->
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = PrimaryBlue.copy(alpha = 0.14f)),
+                        border = BorderStroke(1.dp, PrimaryCyan.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = active.fileName,
-                                        color = TextPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    val pctText = active.progressFraction?.let { "${(it * 100).toInt()}%" } ?: active.statusText
-                                    Text(
-                                        text = pctText,
-                                        color = PrimaryCyan,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                val frac = active.progressFraction
-                                if (frac != null) {
-                                    LinearProgressIndicator(
-                                        progress = { frac },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(5.dp)
-                                            .clip(RoundedCornerShape(4.dp)),
-                                        color = PrimaryCyan,
-                                        trackColor = SurfaceElevated
-                                    )
-                                } else {
-                                    LinearProgressIndicator(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(5.dp)
-                                            .clip(RoundedCornerShape(4.dp)),
-                                        color = PrimaryCyan,
-                                        trackColor = SurfaceElevated
-                                    )
-                                }
-                                val speedStr = if (active.speedBytesPerSec > 0L) {
-                                    " • ${formatCatalogBytes(active.speedBytesPerSec)}/s"
-                                } else ""
-                                val sizeInfo = if (active.totalBytes > 0L) {
-                                    "${formatCatalogBytes(active.bytesDownloaded)} / ${formatCatalogBytes(active.totalBytes)}$speedStr"
-                                } else {
-                                    "${formatCatalogBytes(active.bytesDownloaded)} • ${active.statusText}$speedStr"
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(sizeInfo, color = TextSecondary, fontSize = 11.sp)
-                                    TextButton(
-                                        onClick = { onCancelDownload(active.downloadId) },
-                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-                                    ) {
-                                        Text("Batal", color = CrimsonError, fontSize = 11.sp)
-                                    }
-                                }
+                                Text(
+                                    text = active.fileName,
+                                    color = TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                val pctText = active.progressFraction?.let { "${(it * 100).toInt()}%" } ?: active.statusText
+                                Text(
+                                    text = pctText,
+                                    color = PrimaryCyan,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            val frac = active.progressFraction
+                            if (frac != null) {
+                                LinearProgressIndicator(
+                                    progress = { frac },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(4.dp)),
+                                    color = PrimaryCyan,
+                                    trackColor = SurfaceElevated
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(4.dp)),
+                                    color = PrimaryCyan,
+                                    trackColor = SurfaceElevated
+                                )
+                            }
+                            val speedStr = if (active.speedBytesPerSec > 0L) {
+                                " • ${formatCatalogBytes(active.speedBytesPerSec)}/s"
+                            } else ""
+                            val sizeInfo = if (active.totalBytes > 0L) {
+                                "${formatCatalogBytes(active.bytesDownloaded)} / ${formatCatalogBytes(active.totalBytes)}$speedStr"
+                            } else {
+                                "${formatCatalogBytes(active.bytesDownloaded)} • ${active.statusText}$speedStr"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(sizeInfo, color = TextSecondary, fontSize = 11.sp)
+                                Text(
+                                    text = "Batal",
+                                    color = CrimsonError,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable { onCancelDownload(active.downloadId) }
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
                             }
                         }
                     }
                 }
+            }
 
-                if (downloads.isNotEmpty() && activeDownloads.isNotEmpty()) {
-                    item(key = "completed_header") {
-                        Text(
-                            text = "Selesai Diunduh (${downloads.size})",
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
-                        )
-                    }
+            if (downloads.isNotEmpty() && activeDownloads.isNotEmpty()) {
+                item(key = "completed_header") {
+                    Text(
+                        text = "Selesai Diunduh (${downloads.size})",
+                        color = TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
+                    )
                 }
+            }
 
-                items(downloads, key = { it.filePath }) { script ->
-                    Card(
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                        border = BorderStroke(1.dp, OutlineSubtle),
-                        modifier = Modifier.fillMaxWidth()
+            items(downloads, key = { it.filePath }) { script ->
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+                    border = BorderStroke(1.dp, OutlineSubtle),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        HeroAvatar(title = script.name, sizeDp = 44)
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = script.name,
+                                color = TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${formatCatalogBytes(script.sizeBytes)} • ${formatDate(script.lastModified)}",
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        Button(
+                            onClick = { onInstallScript(script) },
+                            modifier = Modifier.height(34.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = GoldPrimary,
+                                contentColor = GoldOnPrimary
+                            )
                         ) {
-                            HeroAvatar(title = script.name, sizeDp = 40)
+                            Icon(
+                                Icons.Rounded.InstallMobile,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Pasang",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
 
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = script.name,
-                                    color = TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${formatCatalogBytes(script.sizeBytes)} • ${formatDate(script.lastModified)}",
-                                    color = TextSecondary,
-                                    fontSize = 11.sp
-                                )
-                            }
-
-                            Button(
-                                onClick = { onInstallScript(script) },
-                                modifier = Modifier.height(34.dp),
-                                shape = RoundedCornerShape(9.dp),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = GoldPrimary,
-                                    contentColor = GoldOnPrimary
-                                )
-                            ) {
-                                Icon(
-                                    Icons.Rounded.InstallMobile,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Pasang",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-
-                            IconButton(
-                                onClick = { shareDownloadedFile(context, script.filePath) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Share,
-                                    contentDescription = "Bagikan",
-                                    tint = PrimaryCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                        IconButton(
+                            onClick = { shareDownloadedFile(context, script.filePath) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Share,
+                                contentDescription = "Bagikan",
+                                tint = PrimaryCyan,
+                                modifier = Modifier.size(17.dp)
+                            )
                         }
                     }
                 }
