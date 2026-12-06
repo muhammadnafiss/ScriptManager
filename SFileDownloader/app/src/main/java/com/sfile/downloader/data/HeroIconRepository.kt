@@ -88,7 +88,7 @@ object HeroIconRepository {
             heroEntries?.let { return it }
             val rawMap: Map<String, String> = runCatching {
                 context.assets.open("hero_icons.json").bufferedReader().use { reader ->
-                    json.decodeFromString<Map<String, String>>(reader.readText())
+                    json.decodeFromString<Map<String, String>>(reader.readText().trimStart('\uFEFF'))
                 }
             }.getOrDefault(emptyMap())
 
