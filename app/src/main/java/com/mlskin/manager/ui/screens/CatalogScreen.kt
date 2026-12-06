@@ -1692,9 +1692,9 @@ private fun DownloadsTab(
                                     )
                                 }
                                 val sizeInfo = if (active.totalBytes > 0L) {
-                                    "${formatBytes(active.bytesDownloaded)} / ${formatBytes(active.totalBytes)}"
+                                    "${formatCatalogBytes(active.bytesDownloaded)} / ${formatCatalogBytes(active.totalBytes)}"
                                 } else {
-                                    "${formatBytes(active.bytesDownloaded)} • ${active.statusText}"
+                                    "${formatCatalogBytes(active.bytesDownloaded)} • ${active.statusText}"
                                 }
                                 Text(sizeInfo, color = TextSecondary, fontSize = 11.sp)
                             }
@@ -1740,7 +1740,7 @@ private fun DownloadsTab(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${formatBytes(script.sizeBytes)} • ${formatDate(script.lastModified)}",
+                                    text = "${formatCatalogBytes(script.sizeBytes)} • ${formatDate(script.lastModified)}",
                                     color = TextSecondary,
                                     fontSize = 11.sp
                                 )
@@ -1790,15 +1790,6 @@ private fun DownloadsTab(
     }
 }
 
-private fun openMLSkinManager(context: Context) {
-    val launchIntent = context.packageManager.getLaunchIntentForPackage("com.mlskin.manager")
-    if (launchIntent != null) {
-        context.startActivity(launchIntent)
-    } else {
-        Toast.makeText(context, "ML Skin Manager belum terpasang.", Toast.LENGTH_SHORT).show()
-    }
-}
-
 private fun shareDownloadedFile(context: Context, filePath: String) {
     runCatching {
         val file = File(filePath)
@@ -1821,7 +1812,7 @@ private fun shareDownloadedFile(context: Context, filePath: String) {
 private fun formatNumber(value: Int): String =
     NumberFormat.getNumberInstance(Locale("id", "ID")).format(value)
 
-private fun formatBytes(bytes: Long): String {
+private fun formatCatalogBytes(bytes: Long): String {
     val kb = bytes / 1024.0
     val mb = kb / 1024.0
     return when {
