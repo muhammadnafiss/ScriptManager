@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -92,6 +93,7 @@ import com.sfile.downloader.data.SFileDetail
 import com.sfile.downloader.data.SFileItem
 import com.sfile.downloader.data.SFileRepository
 import com.sfile.downloader.data.SFileSource
+import com.sfile.downloader.data.SortOption
 import com.sfile.downloader.ui.theme.AccentAmber
 import com.sfile.downloader.ui.theme.AccentEmerald
 import com.sfile.downloader.ui.theme.BgDark
@@ -194,6 +196,9 @@ fun MainScreen(viewModel: SFileViewModel) {
                     state = state,
                     onSearchChange = viewModel::onSearchQueryChange,
                     onTagSelect = viewModel::onQuickTagSelect,
+                    onSourceFilterSelect = viewModel::selectSourceFilter,
+                    onSortSelect = viewModel::selectSortOption,
+                    onEnrichDates = viewModel::enrichVisibleDatesNow,
                     onQuickUpdate = viewModel::startQuickUpdate,
                     onFullSync = viewModel::startFullSync,
                     onStopSync = viewModel::stopSync,
@@ -205,8 +210,8 @@ fun MainScreen(viewModel: SFileViewModel) {
 
                 MainTab.SOURCES -> SourcesTab(
                     sources = state.sources,
-                    activeSourceId = state.activeSourceId,
-                    onSelectSource = viewModel::selectSource,
+                    selectedFilterId = state.selectedSourceFilter,
+                    onSelectFilter = viewModel::selectSourceFilter,
                     onDeleteSource = viewModel::deleteSource,
                     onOpenAddDialog = { showAddSourceDialog = true }
                 )
@@ -271,6 +276,9 @@ private fun BrowseTab(
     state: SFileUiState,
     onSearchChange: (String) -> Unit,
     onTagSelect: (String?) -> Unit,
+    onSourceFilterSelect: (String) -> Unit,
+    onSortSelect: (SortOption) -> Unit,
+    onEnrichDates: () -> Unit,
     onQuickUpdate: () -> Unit,
     onFullSync: () -> Unit,
     onStopSync: () -> Unit,
@@ -280,7 +288,11 @@ private fun BrowseTab(
     onClearBanner: () -> Unit
 ) {
     val displayed = state.displayedItems
-    val source = state.activeSource
+    val headerTitle = if (state.isAllSourcesMode) {
+        "Semua Sumber (${state.sources.size})"
+    } else {
+        state.activeSource?.name ?: "SFile Script Downloader"
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Header
@@ -288,7 +300,7 @@ private fun BrowseTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(SurfaceDark)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -297,17 +309,17 @@ private fun BrowseTab(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = source?.name ?: "SFile Script Downloader",
+                        text = headerTitle,
                         color = TextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val totalStr = formatNumber(maxOf(state.totalFilesRemote, state.allIndexedItems.size))
-                    val indexedStr = formatNumber(state.allIndexedItems.size)
+                    val totalStr = formatNumber(maxOf(state.totalFilesRemote, state.mergedItems.size))
+                    val indexedStr = formatNumber(displayed.size)
                     Text(
-                        text = "Terindeks: $indexedStr / $totalStr file (${state.indexedPages}/${state.totalPages} hal)",
+                        text = "Ditampilkan: $indexedStr / $totalStr file (${state.indexedPages}/${state.totalPages} hal)",
                         color = TextSecondary,
                         fontSize = 12.sp
                     )
@@ -324,7 +336,7 @@ private fun BrowseTab(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             // Search Bar
             OutlinedTextField(
@@ -333,7 +345,7 @@ private fun BrowseTab(
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = {
                     Text(
-                        "Cari script (misal: Kadita, Fredrinn, Neobeast...)",
+                        "Cari script di semua sumber (misal: Kadita, Fredrinn...)",
                         color = TextSecondary,
                         fontSize = 13.sp
                     )
@@ -360,7 +372,92 @@ private fun BrowseTab(
                 )
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            // Source Filter Chips (when multiple sources exist)
+            if (state.sources.size > 1) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = state.isAllSourcesMode,
+                        onClick = { onSourceFilterSelect(SFileRepository.ALL_SOURCES_ID) },
+                        label = { Text("Semua (${state.sources.size})", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AccentEmerald.copy(alpha = 0.2f),
+                            selectedLabelColor = AccentEmerald,
+                            containerColor = SurfaceElevated,
+                            labelColor = TextSecondary
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            if (state.isAllSourcesMode) AccentEmerald else BorderSubtle
+                        )
+                    )
+                    state.sources.forEach { src ->
+                        val selected = state.selectedSourceFilter == src.id
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onSourceFilterSelect(src.id) },
+                            label = {
+                                Text(
+                                    src.name.substringBefore(" (").take(18),
+                                    fontSize = 11.sp
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AccentEmerald.copy(alpha = 0.2f),
+                                selectedLabelColor = AccentEmerald,
+                                containerColor = SurfaceElevated,
+                                labelColor = TextSecondary
+                            ),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) AccentEmerald else BorderSubtle
+                            )
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Sort Bar (Abjad & Waktu Upload)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SwapVert,
+                    contentDescription = "Sortir",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
+                SortOption.entries.forEach { option ->
+                    val selected = state.sortOption == option
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onSortSelect(option) },
+                        label = { Text(option.label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = PrimaryBlue.copy(alpha = 0.35f),
+                            selectedLabelColor = PrimaryCyan,
+                            containerColor = BgDark,
+                            labelColor = TextSecondary
+                        ),
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) PrimaryCyan else BorderSubtle
+                        )
+                    )
+                }
+            }
 
             // Quick filter chips
             Row(
@@ -374,7 +471,7 @@ private fun BrowseTab(
                     FilterChip(
                         selected = selected,
                         onClick = { onTagSelect(tag) },
-                        label = { Text(tag, fontSize = 12.sp) },
+                        label = { Text(tag, fontSize = 11.sp) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = PrimaryCyan.copy(alpha = 0.2f),
                             selectedLabelColor = PrimaryCyan,
@@ -535,6 +632,50 @@ private fun BrowseTab(
             }
         }
 
+        // Table Column Header Bar
+        Surface(
+            color = SurfaceElevated.copy(alpha = 0.7f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "NAMA SCRIPT & SUMBER",
+                    color = TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .width(86.dp)
+                        .clickable(onClick = onEnrichDates),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    if (state.isEnrichingDates) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(10.dp),
+                            strokeWidth = 1.5.dp,
+                            color = PrimaryCyan
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = "UPLOAD",
+                        color = PrimaryCyan,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.width(44.dp))
+            }
+        }
+
         // Main File List
         Box(modifier = Modifier.weight(1f)) {
             if (state.isLoadingPage && displayed.isEmpty()) {
@@ -581,19 +722,20 @@ private fun BrowseTab(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(items = displayed, key = { it.id }) { item ->
+                    items(items = displayed, key = { "${it.sourceId}_${it.id}" }) { item ->
                         FileItemCard(
                             item = item,
+                            showSourceBadge = state.sources.size > 1 || state.isAllSourcesMode,
                             onClick = { onItemClick(item) },
                             onDownloadClick = { onDirectDownload(item) }
                         )
                     }
 
-                    // Show pagination controls when browsing page-by-page without search
-                    if (state.searchQuery.isBlank() && state.selectedTag == null && state.totalPages > 1) {
+                    // Show pagination controls when browsing a single source without search
+                    if (!state.isAllSourcesMode && state.searchQuery.isBlank() && state.selectedTag == null && state.totalPages > 1) {
                         item(key = "pagination_bar") {
                             PaginationBar(
                                 currentPage = state.currentPage,
@@ -612,6 +754,7 @@ private fun BrowseTab(
 @Composable
 private fun FileItemCard(
     item: SFileItem,
+    showSourceBadge: Boolean,
     onClick: () -> Unit,
     onDownloadClick: () -> Unit
 ) {
@@ -619,21 +762,21 @@ private fun FileItemCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = SurfaceDark),
         border = BorderStroke(1.dp, BorderSubtle)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(9.dp))
                     .background(PrimaryBlue.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -641,7 +784,7 @@ private fun FileItemCard(
                     imageVector = Icons.Rounded.FolderZip,
                     contentDescription = null,
                     tint = PrimaryCyan,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
@@ -649,16 +792,16 @@ private fun FileItemCard(
                 Text(
                     text = item.title,
                     color = TextPrimary,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = 18.sp
+                    lineHeight = 17.sp
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = item.size,
@@ -666,22 +809,72 @@ private fun FileItemCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium
                     )
+                    if (showSourceBadge && item.sourceName.isNotBlank()) {
+                        Surface(
+                            color = SurfaceElevated,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = item.sourceName.substringBefore("'s").substringBefore(" (").take(14),
+                                color = TextSecondary,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Upload Date Column
+            Column(
+                modifier = Modifier.width(78.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                if (!item.uploadDate.isNullOrBlank()) {
+                    val ageDays = if (item.uploadTimestamp > 0L) {
+                        ((System.currentTimeMillis() - item.uploadTimestamp) / 86_400_000L).coerceAtLeast(0L)
+                    } else 999L
+                    val badgeColor = when {
+                        ageDays <= 30L -> AccentEmerald
+                        ageDays <= 180L -> AccentAmber
+                        else -> TextSecondary
+                    }
                     Text(
-                        text = "• ${item.iconType.uppercase()}",
-                        color = TextSecondary,
-                        fontSize = 11.sp
+                        text = formatShortIsoDate(item.uploadDate),
+                        color = badgeColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                     Text(
-                        text = "• Hal. ${item.page}",
+                        text = when {
+                            ageDays <= 7L -> "Baru"
+                            ageDays <= 30L -> "< 1 bln"
+                            else -> "Hal. ${item.page}"
+                        },
+                        color = badgeColor.copy(alpha = 0.8f),
+                        fontSize = 9.sp,
+                        maxLines = 1
+                    )
+                } else {
+                    Text(
+                        text = "Hal. ${item.page}",
                         color = TextSecondary,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = if (item.page <= 2) "Terbaru" else "Indeks",
+                        color = TextSecondary.copy(alpha = 0.7f),
+                        fontSize = 9.sp
                     )
                 }
             }
 
             Surface(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onDownloadClick),
                 color = PrimaryBlue,
@@ -692,7 +885,7 @@ private fun FileItemCard(
                         imageVector = Icons.Rounded.Download,
                         contentDescription = "Download",
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -883,11 +1076,12 @@ private fun DetailRow(label: String, value: String) {
 @Composable
 private fun SourcesTab(
     sources: List<SFileSource>,
-    activeSourceId: String,
-    onSelectSource: (String) -> Unit,
+    selectedFilterId: String,
+    onSelectFilter: (String) -> Unit,
     onDeleteSource: (String) -> Unit,
     onOpenAddDialog: () -> Unit
 ) {
+    val isAllSelected = selectedFilterId == SFileRepository.ALL_SOURCES_ID
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -905,7 +1099,7 @@ private fun SourcesTab(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Pilih atau tambah profil user SFile lain",
+                    text = "Semua sumber otomatis digabung di tabel utama",
                     color = TextSecondary,
                     fontSize = 12.sp
                 )
@@ -927,12 +1121,61 @@ private fun SourcesTab(
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(sources, key = { it.id }) { source ->
-                val isActive = source.id == activeSourceId
+            item(key = "all_sources_card") {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onSelectSource(source.id) },
+                        .clickable { onSelectFilter(SFileRepository.ALL_SOURCES_ID) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isAllSelected) AccentEmerald.copy(alpha = 0.16f) else SurfaceDark
+                    ),
+                    border = BorderStroke(1.dp, if (isAllSelected) AccentEmerald else BorderSubtle)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Semua Sumber (Gabungan)",
+                                    color = TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (isAllSelected) {
+                                    Icon(
+                                        Icons.Rounded.CheckCircle,
+                                        contentDescription = "Aktif",
+                                        tint = AccentEmerald,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "Gabungkan seluruh file dari ${sources.size} sumber ke dalam satu tabel",
+                                color = TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(sources, key = { it.id }) { source ->
+                val isActive = source.id == selectedFilterId
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectFilter(source.id) },
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = if (isActive) PrimaryBlue.copy(alpha = 0.16f) else SurfaceDark
@@ -1342,4 +1585,13 @@ private fun formatBytes(bytes: Long): String {
 private fun formatDate(millis: Long): String {
     if (millis <= 0L) return "-"
     return SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("id", "ID")).format(Date(millis))
+}
+
+private fun formatShortIsoDate(isoDate: String): String {
+    return runCatching {
+        val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(isoDate.substringBefore("T"))
+        if (parsed != null) {
+            SimpleDateFormat("d MMM yy", Locale("id", "ID")).format(parsed)
+        } else isoDate
+    }.getOrDefault(isoDate)
 }

@@ -6,6 +6,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 object SFileParser {
 
@@ -68,8 +71,14 @@ object SFileParser {
         return null
     }
 
-    fun parseUserFilesPage(html: String, requestedPage: Int): ParsedUserPage {
+    fun parseUserFilesPage(
+        html: String,
+        requestedPage: Int,
+        sourceId: String = "",
+        fallbackSourceName: String = ""
+    ): ParsedUserPage {
         val sourceName = h1TitleRegex.find(html)?.groupValues?.get(1)?.let { cleanText(it) }
+        val resolvedSourceName = sourceName?.takeIf { it.isNotBlank() } ?: fallbackSourceName
 
         val totalFiles = totalFilesRegex.find(html)?.groupValues?.get(1)
             ?.replace(".", "")
@@ -85,6 +94,7 @@ object SFileParser {
 
         val items = mutableListOf<SFileItem>()
         val seenIds = HashSet<String>()
+        var posInPage = 0
 
         for (match in itemBlockRegex.findAll(html)) {
             val iconType = match.groupValues[1].lowercase()
@@ -100,9 +110,13 @@ object SFileParser {
                         url = url,
                         size = size,
                         iconType = iconType,
-                        page = currentPage
+                        page = currentPage,
+                        orderIndex = ((currentPage - 1) * 25) + posInPage,
+                        sourceId = sourceId,
+                        sourceName = resolvedSourceName
                     )
                 )
+                posInPage++
             }
         }
 
@@ -120,9 +134,13 @@ object SFileParser {
                             url = url,
                             size = size,
                             iconType = inferIconType(title),
-                            page = currentPage
+                            page = currentPage,
+                            orderIndex = ((currentPage - 1) * 25) + posInPage,
+                            sourceId = sourceId,
+                            sourceName = resolvedSourceName
                         )
                     )
+                    posInPage++
                 }
             }
         }
@@ -134,6 +152,47 @@ object SFileParser {
             totalFiles = maxOf(totalFiles, items.size),
             items = items
         )
+    }
+
+    fun parseUploadDateOnly(html: String): Pair<String, Long>? {
+        val ldRaw = ldJsonRegex.find(html)?.groupValues?.get(1)?.trim()
+        if (!ldRaw.isNullOrEmpty()) {
+            val iso = runCatching {
+                val parsed = json.parseToJsonElement(ldRaw)
+                val mediaObj: JsonObject? = when (parsed) {
+                    is JsonArray -> parsed.firstOrNull {
+                        it.jsonObject["@type"]?.jsonPrimitive?.contentOrNull == "MediaObject"
+                    }?.jsonObject
+                    is JsonObject -> parsed
+                    else -> null
+                }
+                mediaObj?.get("uploadDate")?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            if (!iso.isNullOrBlank()) {
+                val datePart = iso.substringBefore("T")
+                val ts = parseIsoTimestamp(iso)
+                return datePart to ts
+            }
+        }
+        return null
+    }
+
+    fun parseIsoTimestamp(iso: String): Long {
+        val dateOnly = iso.substringBefore("T").trim()
+        val fullFormats = listOf(
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd"
+        )
+        for (pattern in fullFormats) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(if (pattern == "yyyy-MM-dd") dateOnly else iso)?.time
+            }.getOrNull()
+            if (parsed != null && parsed > 0L) return parsed
+        }
+        return 0L
     }
 
     fun parseFileDetailPage(html: String, item: SFileItem): SFileDetail {

@@ -21,8 +21,20 @@ data class SFileItem(
     val url: String,
     val size: String,
     val iconType: String = "zip",
-    val page: Int = 1
+    val page: Int = 1,
+    val orderIndex: Int = 0,
+    val sourceId: String = "",
+    val sourceName: String = "",
+    val uploadDate: String? = null,
+    val uploadTimestamp: Long = 0L
 )
+
+enum class SortOption(val label: String) {
+    NEWEST("Terbaru"),
+    OLDEST("Terlama"),
+    NAME_ASC("Abjad A-Z"),
+    NAME_DESC("Abjad Z-A")
+}
 
 @Serializable
 data class SFileSourceCache(

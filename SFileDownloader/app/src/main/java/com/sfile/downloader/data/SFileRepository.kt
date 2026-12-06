@@ -21,6 +21,7 @@ import java.util.zip.GZIPInputStream
 class SFileRepository(private val context: Context) {
 
     companion object {
+        const val ALL_SOURCES_ID = "__ALL__"
         const val DEFAULT_RYUU_ID = "6926871705141054"
         const val DEFAULT_RYUU_URL = "https://sfile.co/user/6926871705141054/files"
         const val DOWNLOAD_SUBDIR = "SFileScripts"
@@ -82,6 +83,25 @@ class SFileRepository(private val context: Context) {
         }.getOrNull()
     }
 
+    suspend fun loadAllSourceCaches(sources: List<SFileSource>): Map<String, SFileSourceCache> =
+        withContext(Dispatchers.IO) {
+            val result = LinkedHashMap<String, SFileSourceCache>()
+            for (source in sources) {
+                val cached = loadSourceCache(source.id)
+                if (cached != null) {
+                    val normalizedItems = cached.items.mapIndexed { idx, item ->
+                        item.copy(
+                            sourceId = item.sourceId.ifBlank { source.id },
+                            sourceName = item.sourceName.ifBlank { cached.sourceName.ifBlank { source.name } },
+                            orderIndex = if (item.orderIndex == 0 && idx > 0) idx else item.orderIndex
+                        )
+                    }
+                    result[source.id] = cached.copy(items = normalizedItems)
+                }
+            }
+            result
+        }
+
     suspend fun saveSourceCache(cache: SFileSourceCache) = withContext(Dispatchers.IO) {
         sourceCacheFile(cache.sourceId).writeText(json.encodeToString(cache))
     }
@@ -90,16 +110,28 @@ class SFileRepository(private val context: Context) {
         sourceCacheFile(sourceId).delete()
     }
 
-    suspend fun fetchUserPage(baseUrl: String, page: Int = 1): ParsedUserPage =
+    suspend fun fetchUserPage(
+        baseUrl: String,
+        page: Int = 1,
+        sourceId: String = "",
+        sourceName: String = ""
+    ): ParsedUserPage =
         withContext(Dispatchers.IO) {
             val url = if (page <= 1) baseUrl else "$baseUrl?page=$page"
             val html = httpGet(url)
-            SFileParser.parseUserFilesPage(html, page)
+            SFileParser.parseUserFilesPage(html, page, sourceId, sourceName)
         }
 
     suspend fun fetchFileDetail(item: SFileItem): SFileDetail = withContext(Dispatchers.IO) {
         val html = httpGet(item.url)
         SFileParser.parseFileDetailPage(html, item)
+    }
+
+    suspend fun fetchUploadDate(item: SFileItem): Pair<String, Long>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val html = httpGet(item.url)
+            SFileParser.parseUploadDateOnly(html)
+        }.getOrNull()
     }
 
     /**
@@ -115,8 +147,8 @@ class SFileRepository(private val context: Context) {
         val existingIds = existingItems.map { it.id }.toHashSet()
         val newlyDiscovered = mutableListOf<SFileItem>()
 
-        onProgress(SyncProgress(0, 1, existingItems.size, "Memeriksa file terbaru..."))
-        val firstPage = fetchUserPage(source.baseUrl, 1)
+        onProgress(SyncProgress(0, 1, existingItems.size, "Memeriksa file terbaru (${source.name})..."))
+        val firstPage = fetchUserPage(source.baseUrl, 1, source.id, source.name)
         val totalPages = firstPage.totalPages
         val totalFiles = firstPage.totalFiles
         val resolvedName = firstPage.sourceName?.takeIf { it.isNotBlank() } ?: source.name
@@ -134,7 +166,7 @@ class SFileRepository(private val context: Context) {
                     completedPages = page,
                     totalPages = totalPages,
                     indexedFiles = existingItems.size + newlyDiscovered.size,
-                    message = "Update hal. $page (+${newlyDiscovered.size} file baru)"
+                    message = "${resolvedName}: update hal. $page (+${newlyDiscovered.size} file baru)"
                 )
             )
 
@@ -147,7 +179,7 @@ class SFileRepository(private val context: Context) {
                 break
             }
             page++
-            currentParsed = fetchUserPage(source.baseUrl, page)
+            currentParsed = fetchUserPage(source.baseUrl, page, source.id, resolvedName)
         }
 
         val merged = mergeItems(newlyDiscovered, existingItems)
@@ -176,14 +208,20 @@ class SFileRepository(private val context: Context) {
         batchSize: Int = 5,
         onProgress: (SyncProgress) -> Unit
     ): SFileSourceCache = withContext(Dispatchers.IO) {
-        onProgress(SyncProgress(0, 1, existingCache?.items?.size ?: 0, "Mengambil info halaman 1..."))
-        val firstPage = fetchUserPage(source.baseUrl, 1)
+        onProgress(SyncProgress(0, 1, existingCache?.items?.size ?: 0, "Mengambil info ${source.name}..."))
+        val firstPage = fetchUserPage(source.baseUrl, 1, source.id, source.name)
         val totalPages = firstPage.totalPages
         val totalFiles = firstPage.totalFiles
         val resolvedName = firstPage.sourceName?.takeIf { it.isNotBlank() } ?: source.name
 
+        val existingById = existingCache?.items?.associateBy { it.id }.orEmpty()
         val itemMap = LinkedHashMap<String, SFileItem>()
-        firstPage.items.forEach { itemMap[it.id] = it }
+        firstPage.items.forEach { item ->
+            val prev = existingById[item.id]
+            itemMap[item.id] = if (prev?.uploadDate != null) {
+                item.copy(uploadDate = prev.uploadDate, uploadTimestamp = prev.uploadTimestamp)
+            } else item
+        }
 
         var completedPages = 1
         onProgress(
@@ -191,7 +229,7 @@ class SFileRepository(private val context: Context) {
                 completedPages = completedPages,
                 totalPages = totalPages,
                 indexedFiles = itemMap.size,
-                message = "Sinkronisasi hal. 1 / $totalPages (${itemMap.size} file)"
+                message = "$resolvedName: hal. 1 / $totalPages (${itemMap.size} file)"
             )
         )
 
@@ -204,7 +242,7 @@ class SFileRepository(private val context: Context) {
             val results = coroutineScope {
                 chunk.map { pageNum ->
                     async(Dispatchers.IO) {
-                        runCatching { fetchUserPage(source.baseUrl, pageNum) }.getOrNull()
+                        runCatching { fetchUserPage(source.baseUrl, pageNum, source.id, resolvedName) }.getOrNull()
                     }
                 }.awaitAll()
             }
@@ -212,7 +250,11 @@ class SFileRepository(private val context: Context) {
             results.forEach { parsed ->
                 if (parsed != null) {
                     parsed.items.forEach { item ->
-                        itemMap.putIfAbsent(item.id, item)
+                        val prev = existingById[item.id]
+                        val enriched = if (prev?.uploadDate != null) {
+                            item.copy(uploadDate = prev.uploadDate, uploadTimestamp = prev.uploadTimestamp)
+                        } else item
+                        itemMap.putIfAbsent(item.id, enriched)
                     }
                 }
             }
@@ -225,7 +267,7 @@ class SFileRepository(private val context: Context) {
                     completedPages = completedPages,
                     totalPages = totalPages,
                     indexedFiles = itemMap.size,
-                    message = "Sinkronisasi hal. $completedPages / $totalPages (${itemMap.size} file)"
+                    message = "$resolvedName: hal. $completedPages / $totalPages (${itemMap.size} file)"
                 )
             )
 
@@ -281,8 +323,14 @@ class SFileRepository(private val context: Context) {
     }
 
     private fun mergeItems(newer: List<SFileItem>, older: List<SFileItem>): List<SFileItem> {
+        val olderById = older.associateBy { it.id }
         val map = LinkedHashMap<String, SFileItem>(newer.size + older.size)
-        newer.forEach { map[it.id] = it }
+        newer.forEach { item ->
+            val prev = olderById[item.id]
+            map[item.id] = if (item.uploadDate == null && prev?.uploadDate != null) {
+                item.copy(uploadDate = prev.uploadDate, uploadTimestamp = prev.uploadTimestamp)
+            } else item
+        }
         older.forEach { map.putIfAbsent(it.id, it) }
         return map.values.toList()
     }

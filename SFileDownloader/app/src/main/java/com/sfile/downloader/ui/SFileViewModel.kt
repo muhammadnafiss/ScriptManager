@@ -13,10 +13,14 @@ import com.sfile.downloader.data.SFileParser
 import com.sfile.downloader.data.SFileRepository
 import com.sfile.downloader.data.SFileSource
 import com.sfile.downloader.data.SFileSourceCache
+import com.sfile.downloader.data.SortOption
 import com.sfile.downloader.data.SyncProgress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,18 +39,19 @@ enum class MainTab {
 data class SFileUiState(
     val activeTab: MainTab = MainTab.BROWSE,
     val sources: List<SFileSource> = emptyList(),
-    val activeSourceId: String = SFileRepository.DEFAULT_RYUU_ID,
-    val allIndexedItems: List<SFileItem> = emptyList(),
-    val pageItems: List<SFileItem> = emptyList(),
+    // ALL_SOURCES_ID = merged table across all sources, or a specific sourceId
+    val selectedSourceFilter: String = SFileRepository.ALL_SOURCES_ID,
+    val mergedItems: List<SFileItem> = emptyList(),
+    val sortOption: SortOption = SortOption.NEWEST,
     val currentPage: Int = 1,
     val totalPages: Int = 1,
     val totalFilesRemote: Int = 0,
     val indexedPages: Int = 0,
-    val lastSyncedAt: Long = 0L,
     val searchQuery: String = "",
     val selectedTag: String? = null,
     val isLoadingPage: Boolean = false,
     val isSyncing: Boolean = false,
+    val isEnrichingDates: Boolean = false,
     val syncProgress: SyncProgress? = null,
     val errorMessage: String? = null,
     val statusBanner: String? = null,
@@ -61,19 +66,20 @@ data class SFileUiState(
     val activeDownloads: List<ActiveDownload> = emptyList(),
     val downloadedScripts: List<DownloadedScript> = emptyList()
 ) {
-    val activeSource: SFileSource?
-        get() = sources.firstOrNull { it.id == activeSourceId } ?: sources.firstOrNull()
+    val isAllSourcesMode: Boolean
+        get() = selectedSourceFilter == SFileRepository.ALL_SOURCES_ID
 
-    val isUsingIndexedPool: Boolean
-        get() = allIndexedItems.size > pageItems.size || searchQuery.isNotBlank() || selectedTag != null
+    val activeSource: SFileSource?
+        get() = if (isAllSourcesMode) null else sources.firstOrNull { it.id == selectedSourceFilter }
 
     val displayedItems: List<SFileItem>
         get() {
-            val baseList = if (isUsingIndexedPool && allIndexedItems.isNotEmpty()) {
-                allIndexedItems
+            val sourceScoped = if (isAllSourcesMode) {
+                mergedItems
             } else {
-                pageItems
+                mergedItems.filter { it.sourceId == selectedSourceFilter }
             }
+
             val queryTokens = buildList {
                 if (!selectedTag.isNullOrBlank()) add(selectedTag.lowercase())
                 searchQuery.trim().lowercase()
@@ -81,10 +87,29 @@ data class SFileUiState(
                     .filter { it.isNotBlank() }
                     .forEach { add(it) }
             }
-            if (queryTokens.isEmpty()) return baseList
-            return baseList.filter { item ->
-                val haystack = "${item.title} ${item.size} ${item.iconType}".lowercase()
-                queryTokens.all { token -> haystack.contains(token) }
+
+            val filtered = if (queryTokens.isEmpty()) {
+                sourceScoped
+            } else {
+                sourceScoped.filter { item ->
+                    val haystack = "${item.title} ${item.size} ${item.sourceName} ${item.uploadDate.orEmpty()}".lowercase()
+                    queryTokens.all { token -> haystack.contains(token) }
+                }
+            }
+
+            return when (sortOption) {
+                SortOption.NEWEST -> filtered.sortedWith(
+                    compareByDescending<SFileItem> { it.uploadTimestamp > 0L }
+                        .thenByDescending { it.uploadTimestamp }
+                        .thenBy { it.orderIndex }
+                )
+                SortOption.OLDEST -> filtered.sortedWith(
+                    compareBy<SFileItem> { it.uploadTimestamp > 0L }
+                        .thenByDescending { if (it.uploadTimestamp == 0L) it.orderIndex else 0 }
+                        .thenBy { it.uploadTimestamp }
+                )
+                SortOption.NAME_ASC -> filtered.sortedBy { it.title.lowercase() }
+                SortOption.NAME_DESC -> filtered.sortedByDescending { it.title.lowercase() }
             }
         }
 }
@@ -98,15 +123,111 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
 
     private var syncJob: Job? = null
     private var downloadPollJob: Job? = null
-    private var activeCache: SFileSourceCache? = null
+    private var dateEnrichJob: Job? = null
+
+    private val cachesBySource = LinkedHashMap<String, SFileSourceCache>()
+    private val attemptedDateIds = HashSet<String>()
 
     init {
         viewModelScope.launch {
             val sources = repository.loadSources()
-            val defaultId = sources.firstOrNull()?.id ?: SFileRepository.DEFAULT_RYUU_ID
-            _uiState.update { it.copy(sources = sources, activeSourceId = defaultId) }
-            loadActiveSource(defaultId)
+            val loadedCaches = repository.loadAllSourceCaches(sources)
+            cachesBySource.clear()
+            cachesBySource.putAll(loadedCaches)
+
+            _uiState.update { it.copy(sources = sources, selectedSourceFilter = SFileRepository.ALL_SOURCES_ID) }
+            rebuildMergedState()
             refreshDownloads()
+
+            // Auto-load page 1 for any source that has no cached files yet
+            val uncachedSources = sources.filter { (cachesBySource[it.id]?.items?.isEmpty() != false) }
+            if (uncachedSources.isNotEmpty()) {
+                fetchInitialPageForSources(uncachedSources)
+            } else {
+                scheduleDateEnrichment()
+            }
+        }
+    }
+
+    private suspend fun fetchInitialPageForSources(targets: List<SFileSource>) {
+        _uiState.update { it.copy(isLoadingPage = true, errorMessage = null) }
+        for (source in targets) {
+            runCatching {
+                repository.fetchUserPage(source.baseUrl, 1, source.id, source.name)
+            }.onSuccess { parsed ->
+                val resolvedName = parsed.sourceName?.takeIf { it.isNotBlank() } ?: source.name
+                val newCache = SFileSourceCache(
+                    sourceId = source.id,
+                    sourceName = resolvedName,
+                    totalFiles = parsed.totalFiles,
+                    totalPages = parsed.totalPages,
+                    indexedPages = 1,
+                    lastSyncedAt = System.currentTimeMillis(),
+                    items = parsed.items
+                )
+                cachesBySource[source.id] = newCache
+                repository.saveSourceCache(newCache)
+                updateSourceMeta(
+                    sourceId = source.id,
+                    name = resolvedName,
+                    totalFiles = parsed.totalFiles,
+                    totalPages = parsed.totalPages,
+                    indexedPages = 1,
+                    lastSyncedAt = newCache.lastSyncedAt
+                )
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(errorMessage = "Gagal memuat ${source.name}: ${err.message ?: "Periksa koneksi internet"}")
+                }
+            }
+        }
+        _uiState.update { it.copy(isLoadingPage = false) }
+        rebuildMergedState()
+        scheduleDateEnrichment()
+    }
+
+    private fun rebuildMergedState() {
+        val currentSources = _uiState.value.sources
+        val filterId = _uiState.value.selectedSourceFilter
+
+        val combined = mutableListOf<SFileItem>()
+        val seenIds = HashSet<String>()
+        for (src in currentSources) {
+            val cache = cachesBySource[src.id] ?: continue
+            for (item in cache.items) {
+                val key = "${src.id}:${item.id}"
+                if (seenIds.add(key)) {
+                    combined.add(
+                        item.copy(
+                            sourceId = src.id,
+                            sourceName = item.sourceName.ifBlank { cache.sourceName.ifBlank { src.name } }
+                        )
+                    )
+                }
+            }
+        }
+
+        val scopedSources = if (filterId == SFileRepository.ALL_SOURCES_ID) {
+            currentSources
+        } else {
+            currentSources.filter { it.id == filterId }
+        }
+
+        val totalFilesRemote = scopedSources.sumOf { src ->
+            maxOf(src.totalFiles, cachesBySource[src.id]?.items?.size ?: 0)
+        }
+        val totalPages = maxOf(1, scopedSources.sumOf { maxOf(1, it.totalPages) })
+        val indexedPages = scopedSources.sumOf { src ->
+            cachesBySource[src.id]?.indexedPages ?: src.indexedPages
+        }
+
+        _uiState.update {
+            it.copy(
+                mergedItems = combined,
+                totalFilesRemote = totalFilesRemote,
+                totalPages = totalPages,
+                indexedPages = indexedPages
+            )
         }
     }
 
@@ -117,95 +238,155 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun selectSource(sourceId: String) {
-        if (sourceId == _uiState.value.activeSourceId) {
-            _uiState.update { it.copy(activeTab = MainTab.BROWSE) }
-            return
-        }
-        stopSync()
+    fun selectSourceFilter(filterId: String) {
         _uiState.update {
             it.copy(
-                activeSourceId = sourceId,
+                selectedSourceFilter = filterId,
                 activeTab = MainTab.BROWSE,
-                searchQuery = "",
-                selectedTag = null,
                 currentPage = 1,
                 errorMessage = null
             )
         }
-        viewModelScope.launch {
-            loadActiveSource(sourceId)
+        rebuildMergedState()
+        scheduleDateEnrichment()
+    }
+
+    fun selectSortOption(option: SortOption) {
+        _uiState.update { it.copy(sortOption = option) }
+        scheduleDateEnrichment()
+    }
+
+    fun onSearchQueryChange(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        scheduleDateEnrichment()
+    }
+
+    fun onQuickTagSelect(tag: String?) {
+        _uiState.update { current ->
+            current.copy(selectedTag = if (current.selectedTag == tag) null else tag)
+        }
+        scheduleDateEnrichment()
+    }
+
+    fun enrichVisibleDatesNow() {
+        scheduleDateEnrichment(forceLimit = 30)
+    }
+
+    /**
+     * Lazily fetches exact upload dates from sfile.co/<id> for up to [forceLimit] currently visible
+     * items that don't yet have an uploadDate, and persists them into the local JSON cache.
+     */
+    private fun scheduleDateEnrichment(forceLimit: Int = 20) {
+        dateEnrichJob?.cancel()
+        dateEnrichJob = viewModelScope.launch {
+            delay(350L)
+            val candidates = _uiState.value.displayedItems
+                .take(forceLimit)
+                .filter { it.uploadDate.isNullOrBlank() && it.id !in attemptedDateIds }
+
+            if (candidates.isEmpty()) return@launch
+
+            _uiState.update { it.copy(isEnrichingDates = true) }
+            val updatedBySource = HashMap<String, MutableMap<String, Pair<String, Long>>>()
+
+            try {
+                for (chunk in candidates.chunked(4)) {
+                    if (!isActive) break
+                    val fetched = coroutineScope {
+                        chunk.map { item ->
+                            attemptedDateIds.add(item.id)
+                            async(Dispatchers.IO) {
+                                val res = repository.fetchUploadDate(item)
+                                item to res
+                            }
+                        }.awaitAll()
+                    }
+
+                    var changedInChunk = false
+                    for ((item, datePair) in fetched) {
+                        if (datePair != null) {
+                            changedInChunk = true
+                            updatedBySource
+                                .getOrPut(item.sourceId) { HashMap() }[item.id] = datePair
+                        }
+                    }
+
+                    if (changedInChunk) {
+                        applyEnrichedDates(updatedBySource, persist = false)
+                    }
+                }
+                if (updatedBySource.isNotEmpty()) {
+                    applyEnrichedDates(updatedBySource, persist = true)
+                }
+            } finally {
+                _uiState.update { it.copy(isEnrichingDates = false) }
+            }
         }
     }
 
-    private suspend fun loadActiveSource(sourceId: String) {
-        val source = _uiState.value.sources.firstOrNull { it.id == sourceId } ?: return
-        val cached = repository.loadSourceCache(sourceId)
-        activeCache = cached
-
-        if (cached != null && cached.items.isNotEmpty()) {
-            _uiState.update {
-                it.copy(
-                    allIndexedItems = cached.items,
-                    pageItems = cached.items.take(25),
-                    currentPage = 1,
-                    totalPages = maxOf(1, cached.totalPages),
-                    totalFilesRemote = maxOf(cached.totalFiles, cached.items.size),
-                    indexedPages = cached.indexedPages,
-                    lastSyncedAt = cached.lastSyncedAt,
-                    errorMessage = null
-                )
+    private suspend fun applyEnrichedDates(
+        updatesBySource: Map<String, Map<String, Pair<String, Long>>>,
+        persist: Boolean
+    ) {
+        for ((srcId, itemDates) in updatesBySource) {
+            val existing = cachesBySource[srcId] ?: continue
+            val newItems = existing.items.map { item ->
+                val pair = itemDates[item.id]
+                if (pair != null) {
+                    item.copy(uploadDate = pair.first, uploadTimestamp = pair.second)
+                } else item
             }
-        } else {
-            _uiState.update {
-                it.copy(
-                    allIndexedItems = emptyList(),
-                    pageItems = emptyList(),
-                    currentPage = 1,
-                    totalPages = maxOf(1, source.totalPages),
-                    totalFilesRemote = source.totalFiles,
-                    indexedPages = 0,
-                    lastSyncedAt = 0L
-                )
+            val updatedCache = existing.copy(items = newItems)
+            cachesBySource[srcId] = updatedCache
+            if (persist) {
+                repository.saveSourceCache(updatedCache)
             }
-            loadPage(1)
         }
+        rebuildMergedState()
     }
 
     fun loadPage(page: Int) {
-        val source = _uiState.value.activeSource ?: return
+        val source = _uiState.value.activeSource ?: _uiState.value.sources.firstOrNull() ?: return
         val targetPage = page.coerceAtLeast(1)
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingPage = true, errorMessage = null) }
             runCatching {
-                repository.fetchUserPage(source.baseUrl, targetPage)
+                repository.fetchUserPage(source.baseUrl, targetPage, source.id, source.name)
             }.onSuccess { parsed ->
                 val resolvedName = parsed.sourceName?.takeIf { it.isNotBlank() } ?: source.name
+                val existing = cachesBySource[source.id]
+                val existingById = existing?.items?.associateBy { it.id }.orEmpty()
+                val map = LinkedHashMap<String, SFileItem>()
+                existing?.items?.forEach { map[it.id] = it }
+                parsed.items.forEach { item ->
+                    val prev = existingById[item.id]
+                    val enriched = if (prev?.uploadDate != null) {
+                        item.copy(uploadDate = prev.uploadDate, uploadTimestamp = prev.uploadTimestamp)
+                    } else item
+                    map[item.id] = enriched
+                }
+                val newCache = SFileSourceCache(
+                    sourceId = source.id,
+                    sourceName = resolvedName,
+                    totalFiles = maxOf(parsed.totalFiles, map.size),
+                    totalPages = parsed.totalPages,
+                    indexedPages = maxOf(existing?.indexedPages ?: 0, targetPage),
+                    lastSyncedAt = System.currentTimeMillis(),
+                    items = map.values.toList()
+                )
+                cachesBySource[source.id] = newCache
+                repository.saveSourceCache(newCache)
                 updateSourceMeta(
                     sourceId = source.id,
                     name = resolvedName,
                     totalFiles = parsed.totalFiles,
-                    totalPages = parsed.totalPages
+                    totalPages = parsed.totalPages,
+                    indexedPages = newCache.indexedPages,
+                    lastSyncedAt = newCache.lastSyncedAt
                 )
-                val mergedItems = if (_uiState.value.allIndexedItems.isEmpty()) {
-                    parsed.items
-                } else {
-                    val map = LinkedHashMap<String, SFileItem>()
-                    _uiState.value.allIndexedItems.forEach { map[it.id] = it }
-                    parsed.items.forEach { map.putIfAbsent(it.id, it) }
-                    map.values.toList()
-                }
-                _uiState.update {
-                    it.copy(
-                        isLoadingPage = false,
-                        pageItems = parsed.items,
-                        allIndexedItems = mergedItems,
-                        currentPage = parsed.currentPage,
-                        totalPages = parsed.totalPages,
-                        totalFilesRemote = parsed.totalFiles,
-                        errorMessage = null
-                    )
-                }
+                _uiState.update { it.copy(isLoadingPage = false, currentPage = parsed.currentPage) }
+                rebuildMergedState()
+                scheduleDateEnrichment()
             }.onFailure { err ->
                 _uiState.update {
                     it.copy(
@@ -218,8 +399,13 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startQuickUpdate() {
-        val source = _uiState.value.activeSource ?: return
         if (_uiState.value.isSyncing) return
+        val targets = if (_uiState.value.isAllSourcesMode) {
+            _uiState.value.sources
+        } else {
+            listOfNotNull(_uiState.value.activeSource)
+        }
+        if (targets.isEmpty()) return
 
         syncJob = viewModelScope.launch {
             _uiState.update {
@@ -227,17 +413,36 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
                     isSyncing = true,
                     errorMessage = null,
                     statusBanner = null,
-                    syncProgress = SyncProgress(0, 1, it.allIndexedItems.size, "Memeriksa update terbaru...")
+                    syncProgress = SyncProgress(0, 1, it.mergedItems.size, "Memeriksa update terbaru...")
                 )
             }
             try {
-                val updated = repository.syncLatestUpdates(
-                    source = source,
-                    existingCache = activeCache
-                ) { progress ->
-                    _uiState.update { it.copy(syncProgress = progress) }
+                for (source in targets) {
+                    val updated = repository.syncLatestUpdates(
+                        source = source,
+                        existingCache = cachesBySource[source.id]
+                    ) { progress ->
+                        _uiState.update { it.copy(syncProgress = progress) }
+                    }
+                    cachesBySource[source.id] = updated
+                    updateSourceMeta(
+                        sourceId = source.id,
+                        name = updated.sourceName.takeIf { it.isNotBlank() },
+                        totalFiles = updated.totalFiles,
+                        totalPages = updated.totalPages,
+                        indexedPages = updated.indexedPages,
+                        lastSyncedAt = updated.lastSyncedAt
+                    )
+                    rebuildMergedState()
                 }
-                applySyncedCache(source.id, updated, "Update selesai: ${updated.items.size} file tersimpan di indeks.")
+                _uiState.update {
+                    it.copy(
+                        isSyncing = false,
+                        syncProgress = null,
+                        statusBanner = "Update selesai! Total ${_uiState.value.mergedItems.size} file tersimpan."
+                    )
+                }
+                scheduleDateEnrichment()
             } catch (_: CancellationException) {
                 _uiState.update {
                     it.copy(isSyncing = false, syncProgress = null, statusBanner = "Update dihentikan.")
@@ -255,8 +460,13 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startFullSync() {
-        val source = _uiState.value.activeSource ?: return
         if (_uiState.value.isSyncing) return
+        val targets = if (_uiState.value.isAllSourcesMode) {
+            _uiState.value.sources
+        } else {
+            listOfNotNull(_uiState.value.activeSource)
+        }
+        if (targets.isEmpty()) return
 
         syncJob = viewModelScope.launch {
             _uiState.update {
@@ -264,33 +474,47 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
                     isSyncing = true,
                     errorMessage = null,
                     statusBanner = null,
-                    syncProgress = SyncProgress(0, maxOf(1, it.totalPages), it.allIndexedItems.size, "Memulai sinkronisasi penuh...")
+                    syncProgress = SyncProgress(0, maxOf(1, it.totalPages), it.mergedItems.size, "Memulai sinkronisasi penuh...")
                 )
             }
             try {
-                val updated = repository.syncAllPages(
-                    source = source,
-                    existingCache = activeCache
-                ) { progress ->
-                    _uiState.update { it.copy(syncProgress = progress) }
-                }
-                applySyncedCache(
-                    source.id,
-                    updated,
-                    "Sinkronisasi penuh selesai! ${updated.items.size} file siap dicari instan."
-                )
-            } catch (_: CancellationException) {
-                val partial = repository.loadSourceCache(source.id)
-                if (partial != null) {
-                    applySyncedCache(
-                        source.id,
-                        partial,
-                        "Sinkronisasi dihentikan. ${partial.items.size} file sudah tersimpan."
-                    )
-                } else {
-                    _uiState.update {
-                        it.copy(isSyncing = false, syncProgress = null, statusBanner = "Sinkronisasi dihentikan.")
+                for (source in targets) {
+                    val updated = repository.syncAllPages(
+                        source = source,
+                        existingCache = cachesBySource[source.id]
+                    ) { progress ->
+                        _uiState.update { it.copy(syncProgress = progress) }
                     }
+                    cachesBySource[source.id] = updated
+                    updateSourceMeta(
+                        sourceId = source.id,
+                        name = updated.sourceName.takeIf { it.isNotBlank() },
+                        totalFiles = updated.totalFiles,
+                        totalPages = updated.totalPages,
+                        indexedPages = updated.indexedPages,
+                        lastSyncedAt = updated.lastSyncedAt
+                    )
+                    rebuildMergedState()
+                }
+                _uiState.update {
+                    it.copy(
+                        isSyncing = false,
+                        syncProgress = null,
+                        statusBanner = "Sinkronisasi selesai! ${_uiState.value.mergedItems.size} file siap dicari instan."
+                    )
+                }
+                scheduleDateEnrichment()
+            } catch (_: CancellationException) {
+                val reloaded = repository.loadAllSourceCaches(_uiState.value.sources)
+                cachesBySource.clear()
+                cachesBySource.putAll(reloaded)
+                rebuildMergedState()
+                _uiState.update {
+                    it.copy(
+                        isSyncing = false,
+                        syncProgress = null,
+                        statusBanner = "Sinkronisasi dihentikan. ${_uiState.value.mergedItems.size} file sudah tersimpan."
+                    )
                 }
             } catch (e: Exception) {
                 _uiState.update {
@@ -307,32 +531,6 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
     fun stopSync() {
         syncJob?.cancel()
         syncJob = null
-    }
-
-    private suspend fun applySyncedCache(sourceId: String, cache: SFileSourceCache, banner: String) {
-        activeCache = cache
-        updateSourceMeta(
-            sourceId = sourceId,
-            name = cache.sourceName.takeIf { it.isNotBlank() },
-            totalFiles = cache.totalFiles,
-            totalPages = cache.totalPages,
-            indexedPages = cache.indexedPages,
-            lastSyncedAt = cache.lastSyncedAt
-        )
-        _uiState.update {
-            it.copy(
-                isSyncing = false,
-                syncProgress = null,
-                allIndexedItems = cache.items,
-                pageItems = cache.items.take(25),
-                totalFilesRemote = cache.totalFiles,
-                totalPages = cache.totalPages,
-                indexedPages = cache.indexedPages,
-                lastSyncedAt = cache.lastSyncedAt,
-                statusBanner = banner,
-                errorMessage = null
-            )
-        }
     }
 
     private suspend fun updateSourceMeta(
@@ -358,16 +556,6 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(sources = updatedList) }
     }
 
-    fun onSearchQueryChange(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
-    }
-
-    fun onQuickTagSelect(tag: String?) {
-        _uiState.update { current ->
-            current.copy(selectedTag = if (current.selectedTag == tag) null else tag)
-        }
-    }
-
     fun clearBanner() {
         _uiState.update { it.copy(statusBanner = null, errorMessage = null) }
     }
@@ -387,6 +575,15 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
             }.onSuccess { detail ->
                 _uiState.update {
                     it.copy(detailData = detail, isLoadingDetail = false, detailError = null)
+                }
+                if (detail.uploadDate != "-" && detail.uploadDate.isNotBlank()) {
+                    val ts = SFileParser.parseIsoTimestamp(detail.uploadDate)
+                    if (ts > 0L) {
+                        applyEnrichedDates(
+                            mapOf(item.sourceId to mapOf(item.id to (detail.uploadDate to ts))),
+                            persist = true
+                        )
+                    }
                 }
             }.onFailure { err ->
                 _uiState.update {
@@ -529,12 +726,12 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     sources = updated,
-                    activeSourceId = userId,
+                    selectedSourceFilter = SFileRepository.ALL_SOURCES_ID,
                     activeTab = MainTab.BROWSE,
-                    statusBanner = "Sumber baru ditambahkan: ${newSource.name}"
+                    statusBanner = "Sumber baru ditambahkan & digabung ke tabel: ${newSource.name}"
                 )
             }
-            loadActiveSource(userId)
+            fetchInitialPageForSources(listOf(newSource))
         }
         return null
     }
@@ -545,23 +742,22 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             repository.deleteSourceCache(sourceId)
+            cachesBySource.remove(sourceId)
             val remaining = _uiState.value.sources.filterNot { it.id == sourceId }
             repository.saveSources(remaining)
-            val nextActive = if (_uiState.value.activeSourceId == sourceId) {
-                remaining.firstOrNull()?.id ?: SFileRepository.DEFAULT_RYUU_ID
+            val nextFilter = if (_uiState.value.selectedSourceFilter == sourceId) {
+                SFileRepository.ALL_SOURCES_ID
             } else {
-                _uiState.value.activeSourceId
+                _uiState.value.selectedSourceFilter
             }
             _uiState.update {
                 it.copy(
                     sources = remaining,
-                    activeSourceId = nextActive,
+                    selectedSourceFilter = nextFilter,
                     statusBanner = "Sumber ${target.name} dihapus."
                 )
             }
-            if (_uiState.value.activeSourceId == nextActive) {
-                loadActiveSource(nextActive)
-            }
+            rebuildMergedState()
         }
     }
 
