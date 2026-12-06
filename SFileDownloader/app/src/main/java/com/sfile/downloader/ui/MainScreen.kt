@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -71,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -80,6 +82,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +94,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.sfile.downloader.data.ActiveDownload
 import com.sfile.downloader.data.DownloadedScript
+import com.sfile.downloader.data.HeroIconRepository
 import com.sfile.downloader.data.SFileDetail
 import com.sfile.downloader.data.SFileItem
 import com.sfile.downloader.data.SFileRepository
@@ -811,6 +816,55 @@ private fun BrowseTab(
 }
 
 @Composable
+private fun HeroAvatar(
+    title: String,
+    sizeDp: Int = 40
+) {
+    val context = LocalContext.current
+    val heroMatch = remember(title) { HeroIconRepository.matchHero(context, title) }
+    var bitmap by remember(heroMatch?.heroName) {
+        mutableStateOf<ImageBitmap?>(
+            heroMatch?.let { HeroIconRepository.getCachedBitmap(it.heroName) }
+        )
+    }
+
+    LaunchedEffect(heroMatch?.heroName) {
+        if (heroMatch != null && bitmap == null) {
+            bitmap = HeroIconRepository.loadHeroIcon(context, heroMatch)
+        }
+    }
+
+    Surface(
+        modifier = Modifier.size(sizeDp.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = PrimaryBlue.copy(alpha = 0.2f),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (bitmap != null) PrimaryCyan.copy(alpha = 0.45f) else BorderSubtle
+        )
+    ) {
+        val loaded = bitmap
+        if (loaded != null) {
+            Image(
+                bitmap = loaded,
+                contentDescription = heroMatch?.heroName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.FolderZip,
+                    contentDescription = null,
+                    tint = PrimaryCyan,
+                    modifier = Modifier.size((sizeDp * 0.52f).dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun FileItemCard(
     item: SFileItem,
     showSourceBadge: Boolean,
@@ -832,20 +886,7 @@ private fun FileItemCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(PrimaryBlue.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.FolderZip,
-                    contentDescription = null,
-                    tint = PrimaryCyan,
-                    modifier = Modifier.size(19.dp)
-                )
-            }
+            HeroAvatar(title = item.title, sizeDp = 40)
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -1011,18 +1052,28 @@ private fun FileDetailSheetContent(
             .padding(bottom = 28.dp)
             .verticalScroll(rememberScrollState())
     ) {
-        Text(
-            text = detail?.fileName ?: item.title,
-            color = TextPrimary,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = item.url,
-            color = PrimaryCyan,
-            fontSize = 12.sp
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            HeroAvatar(title = detail?.fileName ?: item.title, sizeDp = 50)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = detail?.fileName ?: item.title,
+                    color = TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = item.url,
+                    color = PrimaryCyan,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 

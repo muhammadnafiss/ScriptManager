@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.os.Message
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
@@ -64,6 +65,7 @@ import java.io.ByteArrayInputStream
 private val BLOCKED_AD_HOSTS = listOf(
     "wingsmob.com",
     "grop.net",
+    "sowve.com",
     "googlesyndication.com",
     "doubleclick.net",
     "googleadservices.com",
@@ -81,6 +83,13 @@ private fun isBlockedAdHost(host: String?): Boolean {
     if (host.isNullOrBlank()) return false
     val lower = host.lowercase()
     return BLOCKED_AD_HOSTS.any { lower == it || lower.endsWith(".$it") }
+}
+
+private fun isSfileRedirectAd(uri: Uri): Boolean {
+    val host = uri.host?.lowercase().orEmpty()
+    val path = uri.path?.lowercase().orEmpty()
+    // r1226.sfile.co/redirect/... is SFile's smartlink ad redirect
+    return path.startsWith("/redirect/") || (host.startsWith("r") && host.endsWith(".sfile.co"))
 }
 
 private fun isAllowedNavigationHost(host: String?): Boolean {
@@ -215,15 +224,50 @@ fun WebViewDownloadDialog(
                                     useWideViewPort = true
                                     loadWithOverviewMode = true
                                     builtInZoomControls = false
-                                    setSupportMultipleWindows(false)
-                                    javaScriptCanOpenWindowsAutomatically = false
+                                    setSupportMultipleWindows(true)
+                                    javaScriptCanOpenWindowsAutomatically = true
                                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                     userAgentString = SFileRepository.USER_AGENT
                                 }
 
+                                val mainWebView = this
+
                                 webChromeClient = object : WebChromeClient() {
                                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                         loadProgress = newProgress
+                                    }
+
+                                    override fun onCreateWindow(
+                                        view: WebView?,
+                                        isDialog: Boolean,
+                                        isUserGesture: Boolean,
+                                        resultMsg: Message?
+                                    ): Boolean {
+                                        val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                        // Route legitimate SFile download popups (e.g. ?auto=1) into mainWebView,
+                                        // while discarding external ad/smartlink popups.
+                                        val tempWebView = WebView(ctx).apply {
+                                            webViewClient = object : WebViewClient() {
+                                                override fun shouldOverrideUrlLoading(
+                                                    popupView: WebView?,
+                                                    request: WebResourceRequest?
+                                                ): Boolean {
+                                                    val targetUri = request?.url
+                                                    if (targetUri != null &&
+                                                        !isBlockedAdHost(targetUri.host) &&
+                                                        !isSfileRedirectAd(targetUri) &&
+                                                        isAllowedNavigationHost(targetUri.host)
+                                                    ) {
+                                                        mainWebView.loadUrl(targetUri.toString())
+                                                    }
+                                                    popupView?.destroy()
+                                                    return true
+                                                }
+                                            }
+                                        }
+                                        transport.webView = tempWebView
+                                        resultMsg.sendToTarget()
+                                        return true
                                     }
                                 }
 
@@ -249,7 +293,7 @@ fun WebViewDownloadDialog(
                                     ): Boolean {
                                         val uri = request?.url ?: return false
                                         val host = uri.host
-                                        if (isBlockedAdHost(host)) {
+                                        if (isBlockedAdHost(host) || isSfileRedirectAd(uri)) {
                                             return true
                                         }
                                         if (!isAllowedNavigationHost(host)) {
