@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
@@ -85,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.sfile.downloader.data.ActiveDownload
 import com.sfile.downloader.data.DownloadedScript
 import com.sfile.downloader.data.SFileDetail
 import com.sfile.downloader.data.SFileItem
@@ -164,7 +166,13 @@ fun MainScreen(viewModel: SFileViewModel) {
                     selected = state.activeTab == MainTab.DOWNLOADS,
                     onClick = { viewModel.selectTab(MainTab.DOWNLOADS) },
                     icon = { Icon(Icons.Rounded.DownloadDone, contentDescription = null) },
-                    label = { Text("Unduhan (${state.downloadedScripts.size})", fontSize = 11.sp) },
+                    label = {
+                        val badgeCount = state.activeDownloads.size + state.downloadedScripts.size
+                        Text(
+                            if (state.activeDownloads.isNotEmpty()) "Unduhan (${state.activeDownloads.size}↓)" else "Unduhan ($badgeCount)",
+                            fontSize = 11.sp
+                        )
+                    },
                     colors = NavigationBarItemDefaults.colors(
                         selectedIconColor = PrimaryCyan,
                         selectedTextColor = PrimaryCyan,
@@ -204,6 +212,7 @@ fun MainScreen(viewModel: SFileViewModel) {
                 )
 
                 MainTab.DOWNLOADS -> DownloadsTab(
+                    activeDownloads = state.activeDownloads,
                     downloads = state.downloadedScripts,
                     onRefresh = viewModel::refreshDownloads
                 )
@@ -1052,10 +1061,14 @@ private fun AddSourceDialog(
 
 @Composable
 private fun DownloadsTab(
+    activeDownloads: List<ActiveDownload>,
     downloads: List<DownloadedScript>,
     onRefresh: () -> Unit
 ) {
     val context = LocalContext.current
+    val hasMLSkinManager = remember(context) {
+        context.packageManager.getLaunchIntentForPackage("com.mlskin.manager") != null
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -1066,7 +1079,7 @@ private fun DownloadsTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "File Terunduh",
                     color = TextPrimary,
@@ -1079,12 +1092,30 @@ private fun DownloadsTab(
                     fontSize = 12.sp
                 )
             }
+            if (hasMLSkinManager) {
+                OutlinedButton(
+                    onClick = { openMLSkinManager(context) },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, PrimaryCyan)
+                ) {
+                    Icon(
+                        Icons.Rounded.OpenInNew,
+                        contentDescription = null,
+                        tint = PrimaryCyan,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("ML Skin", color = PrimaryCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+            }
             IconButton(onClick = onRefresh) {
                 Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = PrimaryCyan)
             }
         }
 
-        if (downloads.isEmpty()) {
+        if (activeDownloads.isEmpty() && downloads.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -1117,6 +1148,96 @@ private fun DownloadsTab(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (activeDownloads.isNotEmpty()) {
+                    item(key = "active_header") {
+                        Text(
+                            text = "Sedang Mengunduh (${activeDownloads.size})",
+                            color = PrimaryCyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                        )
+                    }
+                    items(activeDownloads, key = { "active_${it.downloadId}" }) { active ->
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = PrimaryBlue.copy(alpha = 0.14f)),
+                            border = BorderStroke(1.dp, PrimaryCyan.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = active.fileName,
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    val pctText = active.progressFraction?.let { "${(it * 100).toInt()}%" } ?: active.statusText
+                                    Text(
+                                        text = pctText,
+                                        color = PrimaryCyan,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                val frac = active.progressFraction
+                                if (frac != null) {
+                                    LinearProgressIndicator(
+                                        progress = { frac },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                        color = PrimaryCyan,
+                                        trackColor = SurfaceElevated
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(4.dp)),
+                                        color = PrimaryCyan,
+                                        trackColor = SurfaceElevated
+                                    )
+                                }
+                                val sizeInfo = if (active.totalBytes > 0L) {
+                                    "${formatBytes(active.bytesDownloaded)} / ${formatBytes(active.totalBytes)}"
+                                } else {
+                                    "${formatBytes(active.bytesDownloaded)} • ${active.statusText}"
+                                }
+                                Text(sizeInfo, color = TextSecondary, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+
+                if (downloads.isNotEmpty() && activeDownloads.isNotEmpty()) {
+                    item(key = "completed_header") {
+                        Text(
+                            text = "Selesai Diunduh (${downloads.size})",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
+                        )
+                    }
+                }
+
                 items(downloads, key = { it.filePath }) { script ->
                     Card(
                         shape = RoundedCornerShape(14.dp),
@@ -1174,6 +1295,15 @@ private fun DownloadsTab(
                 }
             }
         }
+    }
+}
+
+private fun openMLSkinManager(context: Context) {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage("com.mlskin.manager")
+    if (launchIntent != null) {
+        context.startActivity(launchIntent)
+    } else {
+        Toast.makeText(context, "ML Skin Manager belum terpasang.", Toast.LENGTH_SHORT).show()
     }
 }
 

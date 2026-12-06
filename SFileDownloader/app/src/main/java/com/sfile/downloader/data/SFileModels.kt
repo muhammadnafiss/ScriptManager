@@ -66,6 +66,17 @@ data class DownloadedScript(
     val filePath: String
 )
 
+data class ActiveDownload(
+    val downloadId: Long,
+    val fileName: String,
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = -1L,
+    val statusText: String = "Menunggu..."
+) {
+    val progressFraction: Float?
+        get() = if (totalBytes > 0L) (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else null
+}
+
 data class SyncProgress(
     val completedPages: Int,
     val totalPages: Int,

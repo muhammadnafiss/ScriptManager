@@ -98,7 +98,7 @@ private fun isAllowedNavigationHost(host: String?): Boolean {
 fun WebViewDownloadDialog(
     item: SFileItem,
     onDismiss: () -> Unit,
-    onDownloadStarted: (String) -> Unit
+    onDownloadStarted: (downloadId: Long, fileName: String) -> Unit
 ) {
     val context = LocalContext.current
     var loadProgress by remember { mutableIntStateOf(0) }
@@ -258,6 +258,21 @@ fun WebViewDownloadDialog(
                                         }
                                         return false
                                     }
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        // Smoothly scroll the download button into view for convenience
+                                        view?.evaluateJavascript(
+                                            """
+                                            (function() {
+                                                var el = document.getElementById('download') || document.querySelector('a[href*="/download/"]');
+                                                if (el && el.scrollIntoView) {
+                                                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                                }
+                                            })();
+                                            """.trimIndent(),
+                                            null
+                                        )
+                                    }
                                 }
 
                                 setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
@@ -265,7 +280,7 @@ fun WebViewDownloadDialog(
                                         URLUtil.guessFileName(url, contentDisposition, mimeType)
                                             .ifBlank { "${item.title}.zip" }
                                     )
-                                    val queued = enqueueSystemDownload(
+                                    val downloadId = enqueueSystemDownload(
                                         context = ctx,
                                         url = url,
                                         fileName = guessedName,
@@ -273,8 +288,8 @@ fun WebViewDownloadDialog(
                                         referer = this.url ?: item.url,
                                         mimeType = mimeType
                                     )
-                                    if (queued) {
-                                        onDownloadStarted(guessedName)
+                                    if (downloadId != null) {
+                                        onDownloadStarted(downloadId, guessedName)
                                     }
                                 }
 
@@ -300,7 +315,7 @@ private fun enqueueSystemDownload(
     userAgent: String,
     referer: String,
     mimeType: String?
-): Boolean {
+): Long? {
     return runCatching {
         val cookies = CookieManager.getInstance().getCookie(url)
         val request = DownloadManager.Request(Uri.parse(url)).apply {
@@ -324,19 +339,19 @@ private fun enqueueSystemDownload(
         }
 
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        dm.enqueue(request)
+        val id = dm.enqueue(request)
         Toast.makeText(
             context,
             "Mengunduh $fileName ke Download/${SFileRepository.DOWNLOAD_SUBDIR}/",
             Toast.LENGTH_LONG
         ).show()
-        true
+        id
     }.getOrElse { err ->
         Toast.makeText(
             context,
             "Gagal memulai download: ${err.message}",
             Toast.LENGTH_LONG
         ).show()
-        false
+        null
     }
 }
