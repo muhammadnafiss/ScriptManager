@@ -349,12 +349,15 @@ class SFileRepository(private val context: Context) {
             currentCoroutineContext().ensureActive()
             val nextConn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 15_000
-                readTimeout = 30_000
+                connectTimeout = 8_000
+                readTimeout = 25_000
                 instanceFollowRedirects = false
+                useCaches = false
                 setRequestProperty("User-Agent", userAgent)
                 setRequestProperty("Referer", referer)
                 setRequestProperty("Accept", "*/*")
+                setRequestProperty("Accept-Encoding", "identity")
+                setRequestProperty("Connection", "close")
                 if (!cookies.isNullOrBlank()) {
                     setRequestProperty("Cookie", cookies)
                 }
@@ -388,6 +391,7 @@ class SFileRepository(private val context: Context) {
             val totalBytes = activeConn.contentLengthLong
             val buffer = ByteArray(64 * 1024)
             var downloaded = 0L
+            var reportedFirstChunk = false
             var lastReportTime = System.currentTimeMillis()
             var lastReportBytes = 0L
 
@@ -404,9 +408,10 @@ class SFileRepository(private val context: Context) {
 
                         val now = System.currentTimeMillis()
                         val elapsed = now - lastReportTime
-                        if (elapsed >= 200L) {
+                        if (!reportedFirstChunk || elapsed >= 200L) {
+                            reportedFirstChunk = true
                             val deltaBytes = downloaded - lastReportBytes
-                            val speed = (deltaBytes * 1000L) / elapsed.coerceAtLeast(1L)
+                            val speed = if (elapsed >= 50L) (deltaBytes * 1000L) / elapsed else 0L
                             onProgress(downloaded, totalBytes, speed, "Mengunduh...")
                             lastReportTime = now
                             lastReportBytes = downloaded

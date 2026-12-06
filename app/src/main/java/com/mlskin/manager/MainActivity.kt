@@ -50,6 +50,7 @@ import com.mlskin.manager.ui.theme.TextSecondary
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        System.setProperty("java.net.preferIPv4Stack", "true")
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {

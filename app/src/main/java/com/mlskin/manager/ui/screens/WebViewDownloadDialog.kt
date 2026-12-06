@@ -344,6 +344,8 @@ fun WebViewDownloadDialog(
 
                                 setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
                                     if (!downloadTriggered.compareAndSet(false, true)) return@setDownloadListener
+                                    // Immediately release WebView's socket so SFile's per-token connection slot is free
+                                    this.stopLoading()
                                     val guessedName = sanitizeFileName(
                                         URLUtil.guessFileName(url, contentDisposition, mimeType)
                                             .ifBlank { "${item.title}.zip" }
