@@ -1,11 +1,9 @@
 package com.mlskin.manager.ui.screens
 
 import android.annotation.SuppressLint
-import android.app.DownloadManager
-import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Environment
 import android.os.Message
 import android.webkit.CookieManager
 import android.webkit.URLUtil
@@ -15,7 +13,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +58,7 @@ import com.mlskin.manager.ui.theme.SurfaceElevated
 import com.mlskin.manager.ui.theme.TextPrimary
 import com.mlskin.manager.ui.theme.TextSecondary
 import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
 private val BLOCKED_AD_HOSTS = listOf(
     "wingsmob.com",
@@ -88,7 +86,6 @@ private fun isBlockedAdHost(host: String?): Boolean {
 private fun isSfileRedirectAd(uri: Uri): Boolean {
     val host = uri.host?.lowercase().orEmpty()
     val path = uri.path?.lowercase().orEmpty()
-    // r1226.sfile.co/redirect/... is SFile's smartlink ad redirect
     return path.startsWith("/redirect/") || (host.startsWith("r") && host.endsWith(".sfile.co"))
 }
 
@@ -107,7 +104,13 @@ private fun isAllowedNavigationHost(host: String?): Boolean {
 fun WebViewDownloadDialog(
     item: SFileItem,
     onDismiss: () -> Unit,
-    onDownloadStarted: (downloadId: Long, fileName: String) -> Unit
+    onStartDirectDownload: (
+        url: String,
+        fileName: String,
+        userAgent: String,
+        referer: String,
+        cookies: String?
+    ) -> Unit
 ) {
     val context = LocalContext.current
     var loadProgress by remember { mutableIntStateOf(0) }
@@ -148,7 +151,7 @@ fun WebViewDownloadDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${item.size} • SFile In-App Downloader",
+                            text = "${item.size} • SFile Direct Downloader",
                             color = TextSecondary,
                             fontSize = 11.sp,
                             maxLines = 1
@@ -201,7 +204,7 @@ fun WebViewDownloadDialog(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Tunggu hitungan mundur SFile lalu ketuk tombol 'Unduh File'. File otomatis disimpan ke Download/${SFileRepository.DOWNLOAD_SUBDIR}/",
+                        text = "Tunggu hitungan mundur SFile lalu ketuk 'Unduh File'. Unduhan langsung berjalan cepat di tab Unduhan.",
                         color = TextSecondary,
                         fontSize = 11.sp,
                         lineHeight = 15.sp
@@ -213,6 +216,7 @@ fun WebViewDownloadDialog(
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
+                            val downloadTriggered = AtomicBoolean(false)
                             WebView(ctx).apply {
                                 webViewRef = this
                                 CookieManager.getInstance().setAcceptCookie(true)
@@ -232,6 +236,25 @@ fun WebViewDownloadDialog(
 
                                 val mainWebView = this
 
+                                fun routePopupUrl(popupView: WebView?, rawUrl: String?, handled: AtomicBoolean) {
+                                    if (rawUrl.isNullOrBlank()) return
+                                    if (!handled.compareAndSet(false, true)) return
+                                    val targetUri = runCatching { Uri.parse(rawUrl) }.getOrNull()
+                                    if (targetUri != null &&
+                                        !isBlockedAdHost(targetUri.host) &&
+                                        !isSfileRedirectAd(targetUri) &&
+                                        isAllowedNavigationHost(targetUri.host)
+                                    ) {
+                                        mainWebView.post {
+                                            mainWebView.loadUrl(rawUrl)
+                                        }
+                                    }
+                                    popupView?.post {
+                                        popupView.stopLoading()
+                                        popupView.destroy()
+                                    }
+                                }
+
                                 webChromeClient = object : WebChromeClient() {
                                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                         loadProgress = newProgress
@@ -244,24 +267,25 @@ fun WebViewDownloadDialog(
                                         resultMsg: Message?
                                     ): Boolean {
                                         val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                                        // Route legitimate SFile download popups (e.g. ?auto=1) into mainWebView,
-                                        // while discarding external ad/smartlink popups.
+                                        val handled = AtomicBoolean(false)
+                                        // Android WebView fires onPageStarted (not always shouldOverrideUrlLoading)
+                                        // for initial window.open() loads, so intercept both!
                                         val tempWebView = WebView(ctx).apply {
                                             webViewClient = object : WebViewClient() {
                                                 override fun shouldOverrideUrlLoading(
                                                     popupView: WebView?,
                                                     request: WebResourceRequest?
                                                 ): Boolean {
-                                                    val targetUri = request?.url
-                                                    if (targetUri != null &&
-                                                        !isBlockedAdHost(targetUri.host) &&
-                                                        !isSfileRedirectAd(targetUri) &&
-                                                        isAllowedNavigationHost(targetUri.host)
-                                                    ) {
-                                                        mainWebView.loadUrl(targetUri.toString())
-                                                    }
-                                                    popupView?.destroy()
+                                                    routePopupUrl(popupView, request?.url?.toString(), handled)
                                                     return true
+                                                }
+
+                                                override fun onPageStarted(
+                                                    popupView: WebView?,
+                                                    url: String?,
+                                                    favicon: Bitmap?
+                                                ) {
+                                                    routePopupUrl(popupView, url, handled)
                                                 }
                                             }
                                         }
@@ -297,14 +321,13 @@ fun WebViewDownloadDialog(
                                             return true
                                         }
                                         if (!isAllowedNavigationHost(host)) {
-                                            // Prevent ad redirects to external websites
                                             return true
                                         }
                                         return false
                                     }
+
                                     override fun onPageFinished(view: WebView?, url: String?) {
                                         super.onPageFinished(view, url)
-                                        // Smoothly scroll the download button into view for convenience
                                         view?.evaluateJavascript(
                                             """
                                             (function() {
@@ -320,21 +343,21 @@ fun WebViewDownloadDialog(
                                 }
 
                                 setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                                    if (!downloadTriggered.compareAndSet(false, true)) return@setDownloadListener
                                     val guessedName = sanitizeFileName(
                                         URLUtil.guessFileName(url, contentDisposition, mimeType)
                                             .ifBlank { "${item.title}.zip" }
                                     )
-                                    val downloadId = enqueueSystemDownload(
-                                        context = ctx,
-                                        url = url,
-                                        fileName = guessedName,
-                                        userAgent = userAgent ?: SFileRepository.USER_AGENT,
-                                        referer = this.url ?: item.url,
-                                        mimeType = mimeType
+                                    val finalName = if (!guessedName.contains('.')) "$guessedName.zip" else guessedName
+                                    val cookies = CookieManager.getInstance().getCookie(url)
+                                        ?: CookieManager.getInstance().getCookie("https://sfile.co")
+                                    onStartDirectDownload(
+                                        url,
+                                        finalName,
+                                        userAgent ?: SFileRepository.USER_AGENT,
+                                        this.url ?: item.url,
+                                        cookies
                                     )
-                                    if (downloadId != null) {
-                                        onDownloadStarted(downloadId, guessedName)
-                                    }
                                 }
 
                                 loadUrl(item.url)
@@ -350,52 +373,4 @@ fun WebViewDownloadDialog(
 private fun sanitizeFileName(raw: String): String {
     val cleaned = raw.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
     return if (cleaned.isEmpty()) "script_file.zip" else cleaned
-}
-
-private fun enqueueSystemDownload(
-    context: Context,
-    url: String,
-    fileName: String,
-    userAgent: String,
-    referer: String,
-    mimeType: String?
-): Long? {
-    return runCatching {
-        val cookies = CookieManager.getInstance().getCookie(url)
-        val request = DownloadManager.Request(Uri.parse(url)).apply {
-            setTitle(fileName)
-            setDescription("Mengunduh script dari SFile...")
-            if (!mimeType.isNullOrBlank()) {
-                setMimeType(mimeType)
-            }
-            addRequestHeader("User-Agent", userAgent)
-            addRequestHeader("Referer", referer)
-            if (!cookies.isNullOrBlank()) {
-                addRequestHeader("Cookie", cookies)
-            }
-            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            setAllowedOverMetered(true)
-            setAllowedOverRoaming(true)
-            setDestinationInExternalPublicDir(
-                Environment.DIRECTORY_DOWNLOADS,
-                "${SFileRepository.DOWNLOAD_SUBDIR}/$fileName"
-            )
-        }
-
-        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val id = dm.enqueue(request)
-        Toast.makeText(
-            context,
-            "Mengunduh $fileName ke Download/${SFileRepository.DOWNLOAD_SUBDIR}/",
-            Toast.LENGTH_LONG
-        ).show()
-        id
-    }.getOrElse { err ->
-        Toast.makeText(
-            context,
-            "Gagal memulai download: ${err.message}",
-            Toast.LENGTH_LONG
-        ).show()
-        null
-    }
 }

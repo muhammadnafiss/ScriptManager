@@ -1,8 +1,6 @@
 package com.mlskin.manager.ui
 
 import android.app.Application
-import android.app.DownloadManager
-import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mlskin.manager.data.ActiveDownload
@@ -28,7 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 
 enum class CatalogSubTab {
     BROWSE,
@@ -122,8 +120,9 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<SFileUiState> = _uiState.asStateFlow()
 
     private var syncJob: Job? = null
-    private var downloadPollJob: Job? = null
     private var dateEnrichJob: Job? = null
+    private val downloadIdGen = AtomicLong(1L)
+    private val activeDownloadJobs = LinkedHashMap<Long, Job>()
 
     private val cachesBySource = LinkedHashMap<String, SFileSourceCache>()
     private val attemptedDateIds = HashSet<String>()
@@ -616,92 +615,87 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(downloadWebViewItem = null) }
     }
 
-    fun onDownloadQueued(downloadId: Long, fileName: String) {
-        val newActive = ActiveDownload(
+    fun startDirectDownload(
+        url: String,
+        fileName: String,
+        userAgent: String,
+        referer: String,
+        cookies: String?
+    ) {
+        val downloadId = downloadIdGen.getAndIncrement()
+        val initialEntry = ActiveDownload(
             downloadId = downloadId,
             fileName = fileName,
-            statusText = "Memulai unduhan..."
+            statusText = "Menghubungkan..."
         )
         _uiState.update {
             it.copy(
                 downloadWebViewItem = null,
-                activeDownloads = listOf(newActive) + it.activeDownloads.filterNot { d -> d.downloadId == downloadId },
-                statusBanner = "Download dimulai: $fileName (cek tab Unduhan untuk progress)"
+                activeTab = CatalogSubTab.DOWNLOADS,
+                activeDownloads = listOf(initialEntry) + it.activeDownloads,
+                statusBanner = "Mengunduh $fileName...",
+                errorMessage = null
             )
         }
-        startDownloadPolling()
-    }
 
-    private fun startDownloadPolling() {
-        if (downloadPollJob?.isActive == true) return
-        downloadPollJob = viewModelScope.launch {
-            val dm = getApplication<Application>().getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            while (isActive) {
-                val tracked = _uiState.value.activeDownloads
-                if (tracked.isEmpty()) break
-
-                var anyCompleted = false
-                val stillActive = mutableListOf<ActiveDownload>()
-
-                withContext(Dispatchers.IO) {
-                    for (entry in tracked) {
-                        val query = DownloadManager.Query().setFilterById(entry.downloadId)
-                        val cursor = dm.query(query)
-                        if (cursor == null || !cursor.moveToFirst()) {
-                            cursor?.close()
-                            continue
-                        }
-                        cursor.use { c ->
-                            val statusIdx = c.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                            val bytesIdx = c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
-                            val totalIdx = c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
-                            val status = if (statusIdx >= 0) c.getInt(statusIdx) else DownloadManager.STATUS_RUNNING
-                            val downloaded = if (bytesIdx >= 0) c.getLong(bytesIdx) else 0L
-                            val total = if (totalIdx >= 0) c.getLong(totalIdx) else -1L
-
-                            when (status) {
-                                DownloadManager.STATUS_SUCCESSFUL -> {
-                                    anyCompleted = true
-                                }
-                                DownloadManager.STATUS_FAILED -> {
-                                    // Drop failed entry from active list
-                                }
-                                else -> {
-                                    val label = when (status) {
-                                        DownloadManager.STATUS_PENDING -> "Menunggu..."
-                                        DownloadManager.STATUS_PAUSED -> "Dijeda"
-                                        else -> "Mengunduh..."
-                                    }
-                                    stillActive.add(
-                                        entry.copy(
-                                            bytesDownloaded = downloaded,
-                                            totalBytes = total,
-                                            statusText = label
-                                        )
+        val job = viewModelScope.launch {
+            try {
+                repository.downloadFileDirect(
+                    url = url,
+                    fileName = fileName,
+                    userAgent = userAgent,
+                    referer = referer,
+                    cookies = cookies
+                ) { downloaded, total, speed, status ->
+                    _uiState.update { state ->
+                        state.copy(
+                            activeDownloads = state.activeDownloads.map { entry ->
+                                if (entry.downloadId == downloadId) {
+                                    entry.copy(
+                                        bytesDownloaded = downloaded,
+                                        totalBytes = total,
+                                        speedBytesPerSec = speed,
+                                        statusText = status
                                     )
-                                }
+                                } else entry
                             }
-                        }
+                        )
                     }
                 }
 
-                _uiState.update { current ->
-                    current.copy(
-                        activeDownloads = stillActive,
-                        statusBanner = if (anyCompleted && stillActive.isEmpty()) {
-                            "Unduhan selesai! Tersimpan di Download/${SFileRepository.DOWNLOAD_SUBDIR}/"
-                        } else {
-                            current.statusBanner
-                        }
+                activeDownloadJobs.remove(downloadId)
+                _uiState.update { state ->
+                    state.copy(
+                        activeDownloads = state.activeDownloads.filterNot { it.downloadId == downloadId },
+                        statusBanner = "Unduhan selesai: $fileName — siap dipasang!"
                     )
                 }
-
-                if (anyCompleted) {
-                    refreshDownloads()
+                refreshDownloads()
+            } catch (_: CancellationException) {
+                activeDownloadJobs.remove(downloadId)
+                _uiState.update { state ->
+                    state.copy(
+                        activeDownloads = state.activeDownloads.filterNot { it.downloadId == downloadId },
+                        statusBanner = "Unduhan dibatalkan: $fileName"
+                    )
                 }
-                if (stillActive.isEmpty()) break
-                delay(1000L)
+            } catch (e: Exception) {
+                activeDownloadJobs.remove(downloadId)
+                _uiState.update { state ->
+                    state.copy(
+                        activeDownloads = state.activeDownloads.filterNot { it.downloadId == downloadId },
+                        errorMessage = "Gagal mengunduh $fileName: ${e.message ?: "Koneksi terputus"}"
+                    )
+                }
             }
+        }
+        activeDownloadJobs[downloadId] = job
+    }
+
+    fun cancelDownload(downloadId: Long) {
+        activeDownloadJobs.remove(downloadId)?.cancel()
+        _uiState.update { state ->
+            state.copy(activeDownloads = state.activeDownloads.filterNot { it.downloadId == downloadId })
         }
     }
 

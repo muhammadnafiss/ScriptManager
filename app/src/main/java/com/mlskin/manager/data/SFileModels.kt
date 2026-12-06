@@ -83,7 +83,8 @@ data class ActiveDownload(
     val fileName: String,
     val bytesDownloaded: Long = 0L,
     val totalBytes: Long = -1L,
-    val statusText: String = "Menunggu..."
+    val speedBytesPerSec: Long = 0L,
+    val statusText: String = "Menghubungkan..."
 ) {
     val progressFraction: Float?
         get() = if (totalBytes > 0L) (bytesDownloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else null

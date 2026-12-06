@@ -1,7 +1,10 @@
 package com.mlskin.manager.data
 
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -11,8 +14,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
@@ -303,23 +310,195 @@ class SFileRepository(private val context: Context) {
         finalCache
     }
 
-    suspend fun listDownloadedScripts(): List<DownloadedScript> = withContext(Dispatchers.IO) {
-        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        val scriptDir = File(downloadsDir, DOWNLOAD_SUBDIR)
-        if (!scriptDir.exists() || !scriptDir.isDirectory) return@withContext emptyList()
+    private fun appScriptsDir(): File {
+        val base = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+        return File(base, DOWNLOAD_SUBDIR).apply { mkdirs() }
+    }
 
-        scriptDir.listFiles()
-            ?.filter { it.isFile && it.length() > 0L }
+    /**
+     * Fast direct streaming download using HttpURLConnection (64 KB buffer) with manual redirect
+     * handling so cookies & referer are preserved across sfile.co -> downloadXXXX.sfile.co hops.
+     * Starts immediately with real-time progress + speed callbacks and no Android DownloadManager lag.
+     */
+    suspend fun downloadFileDirect(
+        url: String,
+        fileName: String,
+        userAgent: String,
+        referer: String,
+        cookies: String?,
+        onProgress: (bytesDownloaded: Long, totalBytes: Long, speedBytesPerSec: Long, status: String) -> Unit
+    ): File = withContext(Dispatchers.IO) {
+        onProgress(0L, -1L, 0L, "Menghubungkan ke server...")
+
+        var currentUrl = url
+        var conn: HttpURLConnection? = null
+        var redirects = 0
+
+        while (redirects < 8) {
+            currentCoroutineContext().ensureActive()
+            val nextConn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Referer", referer)
+                setRequestProperty("Accept", "*/*")
+                if (!cookies.isNullOrBlank()) {
+                    setRequestProperty("Cookie", cookies)
+                }
+            }
+            val code = nextConn.responseCode
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val location = nextConn.getHeaderField("Location")
+                nextConn.disconnect()
+                if (location.isNullOrBlank()) {
+                    throw IllegalStateException("Redirect tanpa URL tujuan (HTTP $code)")
+                }
+                currentUrl = URL(URL(currentUrl), location).toString()
+                redirects++
+                onProgress(0L, -1L, 0L, "Mengalihkan ke server file...")
+                continue
+            }
+            if (code !in 200..299) {
+                nextConn.disconnect()
+                throw IllegalStateException("Gagal mengunduh (HTTP $code)")
+            }
+            conn = nextConn
+            break
+        }
+
+        val activeConn = conn ?: throw IllegalStateException("Terlalu banyak redirect")
+        val targetDir = appScriptsDir()
+        val tempFile = File(targetDir, "$fileName.part")
+        val finalFile = File(targetDir, fileName)
+
+        try {
+            val totalBytes = activeConn.contentLengthLong
+            val buffer = ByteArray(64 * 1024)
+            var downloaded = 0L
+            var lastReportTime = System.currentTimeMillis()
+            var lastReportBytes = 0L
+
+            onProgress(0L, totalBytes, 0L, "Mengunduh...")
+
+            BufferedInputStream(activeConn.inputStream, 64 * 1024).use { input ->
+                BufferedOutputStream(FileOutputStream(tempFile), 64 * 1024).use { output ->
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        downloaded += read
+
+                        val now = System.currentTimeMillis()
+                        val elapsed = now - lastReportTime
+                        if (elapsed >= 200L) {
+                            val deltaBytes = downloaded - lastReportBytes
+                            val speed = (deltaBytes * 1000L) / elapsed.coerceAtLeast(1L)
+                            onProgress(downloaded, totalBytes, speed, "Mengunduh...")
+                            lastReportTime = now
+                            lastReportBytes = downloaded
+                        }
+                    }
+                    output.flush()
+                }
+            }
+
+            if (downloaded <= 0L) {
+                tempFile.delete()
+                throw IllegalStateException("File unduhan kosong (0 byte)")
+            }
+
+            if (finalFile.exists()) finalFile.delete()
+            if (!tempFile.renameTo(finalFile)) {
+                tempFile.copyTo(finalFile, overwrite = true)
+                tempFile.delete()
+            }
+
+            onProgress(downloaded, if (totalBytes > 0L) totalBytes else downloaded, 0L, "Menyimpan...")
+
+            // Also mirror a copy to public Download/SFileScripts/ on Android 10+ so it's visible in File Manager
+            runCatching { exportToPublicDownloads(finalFile, fileName) }
+
+            finalFile
+        } catch (e: Exception) {
+            tempFile.delete()
+            throw e
+        } finally {
+            activeConn.disconnect()
+        }
+    }
+
+    private fun exportToPublicDownloads(sourceFile: File, fileName: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$DOWNLOAD_SUBDIR")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
+            resolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(sourceFile).use { input ->
+                    input.copyTo(out, 64 * 1024)
+                }
+            }
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        } else {
+            val publicDir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                DOWNLOAD_SUBDIR
+            ).apply { mkdirs() }
+            val dest = File(publicDir, fileName)
+            if (dest.absolutePath != sourceFile.absolutePath) {
+                sourceFile.copyTo(dest, overwrite = true)
+            }
+        }
+    }
+
+    suspend fun listDownloadedScripts(): List<DownloadedScript> = withContext(Dispatchers.IO) {
+        val byName = LinkedHashMap<String, DownloadedScript>()
+
+        // 1. Primary app external Download/SFileScripts (always readable on Android 8-15)
+        appScriptsDir().listFiles()
+            ?.filter { it.isFile && !it.name.endsWith(".part") && it.length() > 0L }
             ?.sortedByDescending { it.lastModified() }
-            ?.map {
-                DownloadedScript(
+            ?.forEach {
+                byName[it.name] = DownloadedScript(
                     name = it.name,
                     sizeBytes = it.length(),
                     lastModified = it.lastModified(),
                     filePath = it.absolutePath
                 )
             }
-            .orEmpty()
+
+        // 2. Legacy public Download/SFileScripts (if accessible)
+        val publicDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            DOWNLOAD_SUBDIR
+        )
+        if (publicDir.exists() && publicDir.isDirectory) {
+            publicDir.listFiles()
+                ?.filter { it.isFile && !it.name.endsWith(".part") && it.length() > 0L }
+                ?.sortedByDescending { it.lastModified() }
+                ?.forEach {
+                    byName.putIfAbsent(
+                        it.name,
+                        DownloadedScript(
+                            name = it.name,
+                            sizeBytes = it.length(),
+                            lastModified = it.lastModified(),
+                            filePath = it.absolutePath
+                        )
+                    )
+                }
+        }
+
+        byName.values.sortedByDescending { it.lastModified }
     }
 
     private fun mergeItems(newer: List<SFileItem>, older: List<SFileItem>): List<SFileItem> {

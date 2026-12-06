@@ -229,6 +229,7 @@ fun CatalogScreen(viewModel: SFileViewModel, onInstallDownloadedScript: (Downloa
                     activeDownloads = state.activeDownloads,
                     downloads = state.downloadedScripts,
                     onRefresh = viewModel::refreshDownloads,
+                    onCancelDownload = viewModel::cancelDownload,
                     onInstallScript = onInstallDownloadedScript
                 )
             }
@@ -262,7 +263,7 @@ fun CatalogScreen(viewModel: SFileViewModel, onInstallDownloadedScript: (Downloa
         WebViewDownloadDialog(
             item = downloadItem,
             onDismiss = viewModel::dismissInAppDownloader,
-            onDownloadStarted = viewModel::onDownloadQueued
+            onStartDirectDownload = viewModel::startDirectDownload
         )
     }
 
@@ -1541,6 +1542,7 @@ private fun DownloadsTab(
     activeDownloads: List<ActiveDownload>,
     downloads: List<DownloadedScript>,
     onRefresh: () -> Unit,
+    onCancelDownload: (Long) -> Unit,
     onInstallScript: (DownloadedScript) -> Unit
 ) {
     val context = LocalContext.current
@@ -1691,12 +1693,27 @@ private fun DownloadsTab(
                                         trackColor = SurfaceElevated
                                     )
                                 }
+                                val speedStr = if (active.speedBytesPerSec > 0L) {
+                                    " • ${formatCatalogBytes(active.speedBytesPerSec)}/s"
+                                } else ""
                                 val sizeInfo = if (active.totalBytes > 0L) {
-                                    "${formatCatalogBytes(active.bytesDownloaded)} / ${formatCatalogBytes(active.totalBytes)}"
+                                    "${formatCatalogBytes(active.bytesDownloaded)} / ${formatCatalogBytes(active.totalBytes)}$speedStr"
                                 } else {
-                                    "${formatCatalogBytes(active.bytesDownloaded)} • ${active.statusText}"
+                                    "${formatCatalogBytes(active.bytesDownloaded)} • ${active.statusText}$speedStr"
                                 }
-                                Text(sizeInfo, color = TextSecondary, fontSize = 11.sp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(sizeInfo, color = TextSecondary, fontSize = 11.sp)
+                                    TextButton(
+                                        onClick = { onCancelDownload(active.downloadId) },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                    ) {
+                                        Text("Batal", color = CrimsonError, fontSize = 11.sp)
+                                    }
+                                }
                             }
                         }
                     }
