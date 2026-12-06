@@ -42,12 +42,18 @@ class SFileRepository(private val context: Context) {
                 id = DEFAULT_RYUU_ID,
                 name = "Ryuu's Files",
                 baseUrl = DEFAULT_RYUU_URL,
+                totalFiles = 5281,
+                totalPages = 212,
+                indexedPages = 212,
                 isDefault = true
             ),
             SFileSource(
                 id = DEFAULT_JULIUS_ID,
                 name = "Julius's Files",
                 baseUrl = DEFAULT_JULIUS_URL,
+                totalFiles = 2956,
+                totalPages = 119,
+                indexedPages = 119,
                 isDefault = true
             )
         )
@@ -95,10 +101,26 @@ class SFileRepository(private val context: Context) {
 
     suspend fun loadSourceCache(sourceId: String): SFileSourceCache? = withContext(Dispatchers.IO) {
         val file = sourceCacheFile(sourceId)
-        if (!file.exists()) return@withContext null
-        runCatching {
-            json.decodeFromString<SFileSourceCache>(file.readText())
+        if (file.exists()) {
+            val local = runCatching {
+                json.decodeFromString<SFileSourceCache>(file.readText())
+            }.getOrNull()
+            if (local != null && local.items.isNotEmpty()) return@withContext local
+        }
+
+        // Seed instantaneously from bundled APK preloaded catalog if available
+        val safeId = sourceId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val preloaded = runCatching {
+            context.assets.open("preloaded_catalog/cache_$safeId.json").bufferedReader().use { reader ->
+                json.decodeFromString<SFileSourceCache>(reader.readText().trimStart('\uFEFF'))
+            }
         }.getOrNull()
+
+        if (preloaded != null && preloaded.items.isNotEmpty()) {
+            runCatching { saveSourceCache(preloaded) }
+            return@withContext preloaded
+        }
+        null
     }
 
     suspend fun loadAllSourceCaches(sources: List<SFileSource>): Map<String, SFileSourceCache> =

@@ -275,11 +275,18 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
      * Lazily fetches exact upload dates from sfile.co/<id> for up to [forceLimit] currently visible
      * items that don't yet have an uploadDate, and persists them into the local JSON cache.
      */
-    private fun scheduleDateEnrichment(forceLimit: Int = 20) {
+    private fun scheduleDateEnrichment(forceLimit: Int = 12) {
         dateEnrichJob?.cancel()
+        // Never compete with active downloads or WebView download flow for bandwidth
+        val st = _uiState.value
+        if (st.downloadWebViewItem != null || st.activeDownloads.isNotEmpty()) return
+
         dateEnrichJob = viewModelScope.launch {
-            delay(350L)
-            val candidates = _uiState.value.displayedItems
+            delay(500L)
+            val current = _uiState.value
+            if (current.downloadWebViewItem != null || current.activeDownloads.isNotEmpty()) return@launch
+
+            val candidates = current.displayedItems
                 .take(forceLimit)
                 .filter { it.uploadDate.isNullOrBlank() && it.id !in attemptedDateIds }
 
@@ -289,8 +296,10 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
             val updatedBySource = HashMap<String, MutableMap<String, Pair<String, Long>>>()
 
             try {
-                for (chunk in candidates.chunked(4)) {
+                for (chunk in candidates.chunked(3)) {
                     if (!isActive) break
+                    val nowState = _uiState.value
+                    if (nowState.downloadWebViewItem != null || nowState.activeDownloads.isNotEmpty()) break
                     val fetched = coroutineScope {
                         chunk.map { item ->
                             attemptedDateIds.add(item.id)
@@ -602,6 +611,8 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openInAppDownloader(item: SFileItem) {
+        // Cancel background date enrichment so 100% of bandwidth goes to WebView & download
+        dateEnrichJob?.cancel()
         _uiState.update {
             it.copy(
                 detailItem = null,

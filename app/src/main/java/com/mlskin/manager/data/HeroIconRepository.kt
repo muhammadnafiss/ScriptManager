@@ -156,15 +156,23 @@ object HeroIconRepository {
         memoryCache.get(match.heroName)?.let { return it }
 
         return withContext(Dispatchers.IO) {
-            val cacheDir = File(context.cacheDir, "hero_icons").apply { mkdirs() }
             val safeFileName = match.heroName.lowercase().replace(Regex("[^a-z0-9]"), "_") + ".png"
-            val diskFile = File(cacheDir, safeFileName)
 
-            val bytes: ByteArray? = if (diskFile.exists() && diskFile.length() > 100L) {
-                runCatching { diskFile.readBytes() }.getOrNull()
-            } else {
-                downloadBytes(match.iconUrl)?.also { downloaded ->
-                    runCatching { diskFile.writeBytes(downloaded) }
+            // 1. Try bundled APK asset first (instant, zero network!)
+            var bytes: ByteArray? = runCatching {
+                context.assets.open("hero_icons/$safeFileName").use { it.readBytes() }
+            }.getOrNull()
+
+            // 2. Fall back to local cache / network for any unbundled future heroes
+            if (bytes == null || bytes.size <= 100) {
+                val cacheDir = File(context.cacheDir, "hero_icons").apply { mkdirs() }
+                val diskFile = File(cacheDir, safeFileName)
+                bytes = if (diskFile.exists() && diskFile.length() > 100L) {
+                    runCatching { diskFile.readBytes() }.getOrNull()
+                } else {
+                    downloadBytes(match.iconUrl)?.also { downloaded ->
+                        runCatching { diskFile.writeBytes(downloaded) }
+                    }
                 }
             }
 
