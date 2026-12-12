@@ -1,11 +1,17 @@
-name: Build Android APK
+name: Build Script Manager APK
 
 on:
   push:
     branches: [ main, master ]
     tags: [ 'v*' ]
+    paths-ignore:
+      - 'SFileDownloader/**'
+      - '.github/workflows/build-sfile-downloader.yml'
   pull_request:
     branches: [ main, master ]
+    paths-ignore:
+      - 'SFileDownloader/**'
+      - '.github/workflows/build-sfile-downloader.yml'
   workflow_dispatch:
 
 permissions:
@@ -36,14 +42,14 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: MLSkinManager-debug-apk
+          name: ScriptManager-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload Release APK (Signed with Debug Key)
         uses: actions/upload-artifact@v4
         with:
-          name: MLSkinManager-release-apk
+          name: ScriptManager-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
@@ -51,7 +57,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           mkdir -p release-assets
-          cp app/build/outputs/apk/release/app-release.apk "release-assets/MLSkinManager-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/ScriptManager-${GITHUB_REF_NAME}.apk"
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')

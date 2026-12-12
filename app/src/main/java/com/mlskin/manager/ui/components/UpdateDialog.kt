@@ -49,7 +49,7 @@ fun UpdateAvailableDialog(
     }
 
     val bodyText = updateInfo.changelog.ifBlank {
-        "Versi terbaru ML Skin Manager sudah tersedia di halaman GitHub Releases."
+        "Versi terbaru Script Manager sudah tersedia di halaman GitHub Releases."
     }
 
     Dialog(
