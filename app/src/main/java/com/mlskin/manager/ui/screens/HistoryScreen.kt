@@ -24,9 +24,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.RestoreFromTrash
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mlskin.manager.data.InstalledSkinRecord
 import com.mlskin.manager.ui.MainUiState
+import com.mlskin.manager.ui.components.GlassConfirmDialog
 import com.mlskin.manager.ui.theme.CrimsonError
 import com.mlskin.manager.ui.theme.EmeraldSuccess
 import com.mlskin.manager.ui.theme.GoldPrimary
@@ -72,57 +69,27 @@ fun HistoryScreen(
 
     if (skinToRestore != null) {
         val target = skinToRestore!!
-        AlertDialog(
-            onDismissRequest = { skinToRestore = null },
-            title = { Text("Restore / Hapus Skin?") },
-            text = {
-                Text(
-                    "File asli untuk \"${target.displayName}\" akan dikembalikan dari backup, dan file tambahan baru akan dihapus dari assets MLBB."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        skinToRestore = null
-                        onRestoreSkin(target)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonError)
-                ) {
-                    Text("Restore")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { skinToRestore = null }) {
-                    Text("Batal")
-                }
+        GlassConfirmDialog(
+            title = "Restore / Hapus Script?",
+            message = "File asli untuk \"${target.displayName}\" akan dikembalikan dari backup, dan file tambahan baru akan dihapus dari assets MLBB.",
+            confirmText = "Restore",
+            onDismiss = { skinToRestore = null },
+            onConfirm = {
+                skinToRestore = null
+                onRestoreSkin(target)
             }
         )
     }
 
     if (showRestoreAllDialog) {
-        AlertDialog(
-            onDismissRequest = { showRestoreAllDialog = false },
-            title = { Text("Restore Semua Skin?") },
-            text = {
-                Text(
-                    "Semua ${uiState.history.size} skin terpasang akan dikembalikan ke file asli MLBB secara berurutan (dari yang terbaru ke terlama)."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showRestoreAllDialog = false
-                        onRestoreAll()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonError)
-                ) {
-                    Text("Restore Semua")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRestoreAllDialog = false }) {
-                    Text("Batal")
-                }
+        GlassConfirmDialog(
+            title = "Restore Semua Script?",
+            message = "Semua ${uiState.history.size} script terpasang akan dikembalikan ke file asli MLBB secara berurutan (dari yang terbaru ke terlama).",
+            confirmText = "Restore Semua",
+            onDismiss = { showRestoreAllDialog = false },
+            onConfirm = {
+                showRestoreAllDialog = false
+                onRestoreAll()
             }
         )
     }

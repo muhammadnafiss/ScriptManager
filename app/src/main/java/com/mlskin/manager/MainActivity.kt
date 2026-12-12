@@ -32,6 +32,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mlskin.manager.ui.MainViewModel
 import com.mlskin.manager.ui.SFileViewModel
 import com.mlskin.manager.ui.components.GlassBottomNavBar
+import com.mlskin.manager.ui.components.GlassSnackbar
 import com.mlskin.manager.ui.components.UpdateAvailableDialog
 import com.mlskin.manager.ui.screens.CatalogScreen
 import com.mlskin.manager.ui.screens.HistoryScreen
@@ -98,7 +99,12 @@ private fun ScriptManagerApp(
                 modifier = Modifier
                     .navigationBarsPadding()
                     .padding(bottom = 86.dp)
-            )
+            ) { data ->
+                GlassSnackbar(
+                    snackbarData = data,
+                    hazeState = hazeState
+                )
+            }
         }
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize()) {

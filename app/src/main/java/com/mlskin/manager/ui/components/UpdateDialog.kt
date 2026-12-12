@@ -1,6 +1,7 @@
 package com.mlskin.manager.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,13 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -31,8 +33,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.mlskin.manager.data.AppUpdateInfo
 import com.mlskin.manager.ui.screens.formatBytes
 import com.mlskin.manager.ui.theme.GoldPrimary
-import com.mlskin.manager.ui.theme.OutlineSubtle
-import com.mlskin.manager.ui.theme.SurfaceCard
 import com.mlskin.manager.ui.theme.TextPrimary
 import com.mlskin.manager.ui.theme.TextSecondary
 
@@ -42,6 +42,7 @@ fun UpdateAvailableDialog(
     onDismiss: () -> Unit,
     onUpdateClick: () -> Unit
 ) {
+    val shape = RoundedCornerShape(26.dp)
     val subtitle = if (updateInfo.apkSizeBytes > 0L) {
         "${updateInfo.versionName} · ${formatBytes(updateInfo.apkSizeBytes)}"
     } else {
@@ -56,15 +57,20 @@ fun UpdateAvailableDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 28.dp)
-                .clip(RoundedCornerShape(24.dp)),
-            shape = RoundedCornerShape(24.dp),
-            color = SurfaceCard,
-            border = BorderStroke(1.dp, OutlineSubtle),
-            tonalElevation = 8.dp
+                .shadow(
+                    elevation = 24.dp,
+                    shape = shape,
+                    ambientColor = Color.Black.copy(alpha = 0.7f),
+                    spotColor = Color.Black.copy(alpha = 0.8f)
+                )
+                .clip(shape)
+                .background(GlassModalBackground)
+                .background(GlassTopSheen)
+                .border(width = 1.dp, brush = GlassSpecularBorder, shape = shape)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Column(
@@ -109,7 +115,7 @@ fun UpdateAvailableDialog(
                     }
                 }
 
-                HorizontalDivider(color = OutlineSubtle)
+                HorizontalDivider(color = GlassDividerColor)
 
                 Row(
                     modifier = Modifier
@@ -131,7 +137,7 @@ fun UpdateAvailableDialog(
                         )
                     }
 
-                    VerticalDivider(color = OutlineSubtle)
+                    VerticalDivider(color = GlassDividerColor)
 
                     Box(
                         modifier = Modifier

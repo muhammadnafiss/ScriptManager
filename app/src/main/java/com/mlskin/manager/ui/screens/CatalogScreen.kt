@@ -392,7 +392,8 @@ fun CatalogScreen(
         ModalBottomSheet(
             onDismissRequest = viewModel::dismissFileDetail,
             sheetState = sheetState,
-            containerColor = SurfaceCard,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = Color(0xFF121826),
             contentColor = TextPrimary
         ) {
             FileDetailSheetContent(
