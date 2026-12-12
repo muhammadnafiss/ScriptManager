@@ -20,6 +20,10 @@ object UpdateChecker {
     const val GITHUB_REPO = "ScriptManager"
     const val LATEST_RELEASE_API_URL =
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
+    const val LATEST_RELEASE_WEB_URL =
+        "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
+    const val RELEASES_ATOM_URL =
+        "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases.atom"
     const val RELEASES_PAGE_URL =
         "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
 
@@ -29,60 +33,161 @@ object UpdateChecker {
 
     suspend fun checkLatestRelease(currentVersion: String): UpdateCheckResult =
         withContext(Dispatchers.IO) {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = (URL(LATEST_RELEASE_API_URL).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 8_000
-                    readTimeout = 8_000
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "MLSkinManager-Android/$currentVersion")
-                }
+            // 1. Try GitHub web redirect first (no 60/hr IP rate-limit on mobile CGNAT!)
+            val webLatest = fetchLatestViaWebRedirect(currentVersion)
 
-                val responseCode = connection.responseCode
-                if (responseCode == HttpURLConnection.HTTP_NOT_FOUND) {
-                    return@withContext UpdateCheckResult.Error(
-                        "Belum ada release publik di GitHub (pastikan repo Public & sudah ada Release)."
-                    )
-                }
-                if (responseCode !in 200..299) {
-                    return@withContext UpdateCheckResult.Error(
-                        "Gagal memeriksa update (HTTP $responseCode)."
-                    )
-                }
+            // 2. Try GitHub API for full details (APK size + markdown changelog)
+            val apiResult = fetchLatestViaApi(currentVersion)
 
-                val responseBody = connection.inputStream.bufferedReader().use { it.readText() }
-                val release = json.decodeFromString<GitHubReleaseDto>(responseBody)
-
-                if (release.draft) {
+            if (apiResult != null) {
+                if (apiResult.draft) {
                     return@withContext UpdateCheckResult.UpToDate(currentVersion)
                 }
-
-                val cleanVersion = normalizeVersion(release.tagName)
+                val cleanVersion = normalizeVersion(apiResult.tagName)
                 if (!isNewerVersion(cleanVersion, currentVersion)) {
                     return@withContext UpdateCheckResult.UpToDate(currentVersion)
                 }
-
-                val apkAsset = release.assets.firstOrNull {
+                val apkAsset = apiResult.assets.firstOrNull {
                     it.name.endsWith(".apk", ignoreCase = true)
                 }
-
-                val info = AppUpdateInfo(
-                    versionName = cleanVersion,
-                    releaseTitle = release.name?.takeIf { it.isNotBlank() } ?: "v$cleanVersion",
-                    changelog = release.body?.trim().orEmpty(),
-                    releaseUrl = release.htmlUrl.ifBlank { RELEASES_PAGE_URL },
-                    apkSizeBytes = apkAsset?.size ?: 0L
+                return@withContext UpdateCheckResult.UpdateAvailable(
+                    AppUpdateInfo(
+                        versionName = cleanVersion,
+                        releaseTitle = apiResult.name?.takeIf { it.isNotBlank() } ?: "v$cleanVersion",
+                        changelog = apiResult.body?.trim().orEmpty(),
+                        releaseUrl = apiResult.htmlUrl.ifBlank { RELEASES_PAGE_URL },
+                        apkSizeBytes = apkAsset?.size ?: 0L
+                    )
                 )
-                UpdateCheckResult.UpdateAvailable(info)
-            } catch (e: Exception) {
-                UpdateCheckResult.Error(
-                    e.message ?: "Tidak dapat terhubung ke GitHub."
-                )
-            } finally {
-                connection?.disconnect()
             }
+
+            // 3. Fallback when api.github.com is rate-limited (HTTP 403 on shared mobile IP)
+            if (webLatest != null) {
+                val (rawTag, releaseUrl) = webLatest
+                val cleanVersion = normalizeVersion(rawTag)
+                if (!isNewerVersion(cleanVersion, currentVersion)) {
+                    return@withContext UpdateCheckResult.UpToDate(currentVersion)
+                }
+                val atomChangelog = fetchChangelogFromAtom(currentVersion).orEmpty()
+                return@withContext UpdateCheckResult.UpdateAvailable(
+                    AppUpdateInfo(
+                        versionName = cleanVersion,
+                        releaseTitle = "v$cleanVersion",
+                        changelog = atomChangelog,
+                        releaseUrl = releaseUrl,
+                        apkSizeBytes = 0L
+                    )
+                )
+            }
+
+            UpdateCheckResult.Error(
+                "Tidak dapat memeriksa pembaruan. Pastikan koneksi internet aktif."
+            )
         }
+
+    /**
+     * Resolves `github.com/<owner>/<repo>/releases/latest` 302 redirect to `/releases/tag/<tag>`.
+     * Does not count against GitHub's 60 req/hr unauthenticated REST API rate limit.
+     */
+    private fun fetchLatestViaWebRedirect(currentVersion: String): Pair<String, String>? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(LATEST_RELEASE_WEB_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                setRequestProperty("User-Agent", "ScriptManager-Android/$currentVersion")
+            }
+            val code = connection.responseCode
+            val location = connection.getHeaderField("Location")
+            if (code in 300..399 && !location.isNullOrBlank() && location.contains("/releases/tag/")) {
+                val tag = location.substringAfter("/releases/tag/").substringBefore('?').trim('/')
+                if (tag.isNotBlank()) {
+                    val fullUrl = if (location.startsWith("http")) {
+                        location
+                    } else {
+                        "https://github.com$location"
+                    }
+                    tag to fullUrl
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun fetchLatestViaApi(currentVersion: String): GitHubReleaseDto? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(LATEST_RELEASE_API_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6_000
+                readTimeout = 6_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "ScriptManager-Android/$currentVersion")
+            }
+            if (connection.responseCode !in 200..299) return null
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            json.decodeFromString<GitHubReleaseDto>(body)
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    /**
+     * Extracts plain-text changelog of the latest release from GitHub's public Atom feed
+     * (not subject to REST API rate limits).
+     */
+    private fun fetchChangelogFromAtom(currentVersion: String): String? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(RELEASES_ATOM_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6_000
+                readTimeout = 6_000
+                setRequestProperty("User-Agent", "ScriptManager-Android/$currentVersion")
+            }
+            if (connection.responseCode !in 200..299) return null
+            val xml = connection.inputStream.bufferedReader().use { it.readText() }
+            val firstEntry = xml.substringAfter("<entry>", "").substringBefore("</entry>", "")
+            if (firstEntry.isBlank()) return null
+            val rawContent = Regex("<content[^>]*>(.*?)</content>", RegexOption.DOT_MATCHES_ALL)
+                .find(firstEntry)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?: return null
+
+            val decoded = rawContent
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&amp;", "&")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace(Regex("<li>\\s*"), "• ")
+                .replace(Regex("</(li|p|h[1-6]|div)>"), "\n")
+                .replace(Regex("<br\\s*/?>"), "\n")
+                .replace(Regex("<[^>]+>"), "")
+                .lines()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .joinToString("\n")
+
+            decoded.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
 
     internal fun normalizeVersion(raw: String): String {
         return raw.trim().removePrefix("v").removePrefix("V")
