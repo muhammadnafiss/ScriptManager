@@ -167,11 +167,12 @@ object UpdateChecker {
                 ?: return null
 
             val decoded = rawContent
+                .replace("&amp;", "&")
                 .replace("&lt;", "<")
                 .replace("&gt;", ">")
-                .replace("&amp;", "&")
                 .replace("&quot;", "\"")
                 .replace("&#39;", "'")
+                .replace("&amp;", "&")
                 .replace(Regex("<li>\\s*"), "• ")
                 .replace(Regex("</(li|p|h[1-6]|div)>"), "\n")
                 .replace(Regex("<br\\s*/?>"), "\n")

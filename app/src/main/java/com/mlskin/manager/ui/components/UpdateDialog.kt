@@ -3,6 +3,7 @@ package com.mlskin.manager.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.mlskin.manager.data.AppUpdateInfo
@@ -98,7 +101,8 @@ fun UpdateAvailableDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 260.dp)
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "Yang baru:",
@@ -106,12 +110,51 @@ fun UpdateAvailableDialog(
                             fontWeight = FontWeight.SemiBold,
                             color = TextPrimary
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = bodyText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextPrimary.copy(alpha = 0.9f)
-                        )
+                        val lines = bodyText
+                            .lines()
+                            .map { it.trim() }
+                            .filter { it.isNotBlank() }
+
+                        lines.forEach { rawLine ->
+                            val isBullet = rawLine.startsWith("•") ||
+                                rawLine.startsWith("- ") ||
+                                rawLine.startsWith("* ")
+
+                            if (isBullet) {
+                                val itemText = rawLine
+                                    .removePrefix("•")
+                                    .removePrefix("-")
+                                    .removePrefix("*")
+                                    .trim()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(
+                                        text = "•",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GoldPrimary,
+                                        lineHeight = 20.sp,
+                                        modifier = Modifier.width(14.dp)
+                                    )
+                                    Text(
+                                        text = itemText,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = TextPrimary.copy(alpha = 0.9f),
+                                        lineHeight = 20.sp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = rawLine,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextPrimary.copy(alpha = 0.9f),
+                                    lineHeight = 20.sp
+                                )
+                            }
+                        }
                     }
                 }
 
