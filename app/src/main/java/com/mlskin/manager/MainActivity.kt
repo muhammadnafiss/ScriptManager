@@ -1,8 +1,11 @@
 package com.mlskin.manager
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -146,8 +149,19 @@ private fun ScriptManagerApp(
                 UpdateAvailableDialog(
                     updateInfo = availableUpdate,
                     hazeState = hazeState,
+                    isDownloading = uiState.isDownloadingUpdate,
+                    downloadProgress = uiState.updateDownloadProgress,
+                    downloadedBytes = uiState.updateDownloadedBytes,
+                    totalBytes = uiState.updateTotalBytes,
+                    downloadError = uiState.updateDownloadError,
                     onDismiss = installerViewModel::dismissUpdateDialog,
                     onUpdateClick = {
+                        installerViewModel.startUpdateDownload { apkFile ->
+                            installApkFile(context, apkFile)
+                        }
+                    },
+                    onCancelDownload = installerViewModel::cancelUpdateDownload,
+                    onManualGithubClick = {
                         installerViewModel.dismissUpdateDialog()
                         runCatching {
                             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(availableUpdate.releaseUrl))
@@ -157,5 +171,20 @@ private fun ScriptManagerApp(
                 )
             }
         }
+    }
+}
+
+private fun installApkFile(context: Context, apkFile: File) {
+    runCatching {
+        val apkUri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            apkFile
+        )
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(intent)
     }
 }

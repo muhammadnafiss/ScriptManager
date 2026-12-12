@@ -3,8 +3,12 @@ package com.mlskin.manager.core
 import com.mlskin.manager.data.AppUpdateInfo
 import com.mlskin.manager.data.GitHubReleaseDto
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -31,12 +35,17 @@ object UpdateChecker {
         ignoreUnknownKeys = true
     }
 
+    fun buildDirectApkUrl(rawTag: String): String {
+        val tag = rawTag.trim().let { if (it.startsWith("v", ignoreCase = true)) it else "v$it" }
+        return "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download/$tag/ScriptManager-$tag.apk"
+    }
+
     suspend fun checkLatestRelease(currentVersion: String): UpdateCheckResult =
         withContext(Dispatchers.IO) {
             // 1. Try GitHub web redirect first (no 60/hr IP rate-limit on mobile CGNAT!)
             val webLatest = fetchLatestViaWebRedirect(currentVersion)
 
-            // 2. Try GitHub API for full details (APK size + markdown changelog)
+            // 2. Try GitHub API for full details (APK size + markdown changelog + exact asset URL)
             val apiResult = fetchLatestViaApi(currentVersion)
 
             if (apiResult != null) {
@@ -50,13 +59,16 @@ object UpdateChecker {
                 val apkAsset = apiResult.assets.firstOrNull {
                     it.name.endsWith(".apk", ignoreCase = true)
                 }
+                val directUrl = apkAsset?.browserDownloadUrl?.takeIf { it.isNotBlank() }
+                    ?: buildDirectApkUrl(apiResult.tagName)
                 return@withContext UpdateCheckResult.UpdateAvailable(
                     AppUpdateInfo(
                         versionName = cleanVersion,
                         releaseTitle = apiResult.name?.takeIf { it.isNotBlank() } ?: "v$cleanVersion",
                         changelog = apiResult.body?.trim().orEmpty(),
                         releaseUrl = apiResult.htmlUrl.ifBlank { RELEASES_PAGE_URL },
-                        apkSizeBytes = apkAsset?.size ?: 0L
+                        apkSizeBytes = apkAsset?.size ?: 0L,
+                        apkDownloadUrl = directUrl
                     )
                 )
             }
@@ -75,7 +87,8 @@ object UpdateChecker {
                         releaseTitle = "v$cleanVersion",
                         changelog = atomChangelog,
                         releaseUrl = releaseUrl,
-                        apkSizeBytes = 0L
+                        apkSizeBytes = 0L,
+                        apkDownloadUrl = buildDirectApkUrl(rawTag)
                     )
                 )
             }
@@ -84,6 +97,104 @@ object UpdateChecker {
                 "Tidak dapat memeriksa pembaruan. Pastikan koneksi internet aktif."
             )
         }
+
+    /**
+     * Downloads the APK directly from GitHub Releases (following cross-host redirects to
+     * objects.githubusercontent.com) into [destFile], reporting byte progress.
+     */
+    suspend fun downloadApk(
+        downloadUrl: String,
+        destFile: File,
+        currentVersion: String,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val tempFile = File(destFile.parentFile, "${destFile.name}.part")
+        var connection: HttpURLConnection? = null
+        try {
+            destFile.parentFile?.mkdirs()
+            if (tempFile.exists()) tempFile.delete()
+
+            var currentUrl = downloadUrl
+            var redirectCount = 0
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    instanceFollowRedirects = false
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "ScriptManager-Android/$currentVersion")
+                    setRequestProperty("Accept", "application/octet-stream, application/vnd.android.package-archive, */*")
+                }
+                val code = conn.responseCode
+                if (code in 300..399 && redirectCount < 6) {
+                    val location = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (location.isNullOrBlank()) {
+                        throw IllegalStateException("Redirect URL kosong (HTTP $code)")
+                    }
+                    currentUrl = if (location.startsWith("http")) {
+                        location
+                    } else {
+                        URL(URL(currentUrl), location).toString()
+                    }
+                    redirectCount++
+                } else {
+                    connection = conn
+                    break
+                }
+            }
+
+            val conn = connection ?: throw IllegalStateException("Gagal membuka koneksi unduhan.")
+            val responseCode = conn.responseCode
+            if (responseCode !in 200..299) {
+                throw IllegalStateException("Server mengembalikan HTTP $responseCode")
+            }
+
+            val totalBytes = conn.contentLengthLong.coerceAtLeast(0L)
+            var downloadedBytes = 0L
+            var lastEmitTime = 0L
+
+            conn.inputStream.use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        downloadedBytes += read
+
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmitTime >= 100L) {
+                            lastEmitTime = now
+                            onProgress(downloadedBytes, totalBytes)
+                        }
+                    }
+                    output.flush()
+                }
+            }
+
+            onProgress(downloadedBytes, if (totalBytes > 0L) totalBytes else downloadedBytes)
+
+            if (downloadedBytes < 100_000L) {
+                throw IllegalStateException("File APK tidak valid atau terlalu kecil.")
+            }
+
+            if (destFile.exists()) destFile.delete()
+            if (!tempFile.renameTo(destFile)) {
+                tempFile.copyTo(destFile, overwrite = true)
+                tempFile.delete()
+            }
+
+            Result.success(destFile)
+        } catch (e: Exception) {
+            tempFile.delete()
+            Result.failure(e)
+        } finally {
+            connection?.disconnect()
+        }
+    }
 
     /**
      * Resolves `github.com/<owner>/<repo>/releases/latest` 302 redirect to `/releases/tag/<tag>`.

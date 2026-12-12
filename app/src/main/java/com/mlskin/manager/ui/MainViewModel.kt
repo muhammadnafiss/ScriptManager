@@ -17,6 +17,7 @@ import com.mlskin.manager.data.QueueItem
 import com.mlskin.manager.data.QueueItemStatus
 import com.mlskin.manager.data.RootCheckResult
 import com.mlskin.manager.data.StorageRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +38,11 @@ data class MainUiState(
     val backupSizeBytes: Long = 0L,
     val availableUpdate: AppUpdateInfo? = null,
     val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Float = 0f,
+    val updateDownloadedBytes: Long = 0L,
+    val updateTotalBytes: Long = 0L,
+    val updateDownloadError: String? = null,
     val snackbarMessage: String? = null
 )
 
@@ -44,6 +50,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = StorageRepository(application.applicationContext)
     private val engine = SkinInstallerEngine(application.applicationContext, repository)
+    private var updateDownloadJob: Job? = null
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -107,7 +114,92 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissUpdateDialog() {
-        _uiState.update { it.copy(availableUpdate = null) }
+        cancelUpdateDownload()
+        _uiState.update {
+            it.copy(
+                availableUpdate = null,
+                updateDownloadError = null
+            )
+        }
+    }
+
+    fun startUpdateDownload(onApkReady: (File) -> Unit) {
+        val info = _uiState.value.availableUpdate ?: return
+        if (_uiState.value.isDownloadingUpdate) return
+
+        val downloadUrl = info.apkDownloadUrl.ifBlank {
+            UpdateChecker.buildDirectApkUrl(info.versionName)
+        }
+        val updatesDir = File(getApplication<Application>().cacheDir, "updates")
+        val destFile = File(updatesDir, "ScriptManager-v${info.versionName}.apk")
+
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDownloadingUpdate = true,
+                    updateDownloadProgress = 0f,
+                    updateDownloadedBytes = 0L,
+                    updateTotalBytes = info.apkSizeBytes,
+                    updateDownloadError = null
+                )
+            }
+
+            val result = UpdateChecker.downloadApk(
+                downloadUrl = downloadUrl,
+                destFile = destFile,
+                currentVersion = BuildConfig.VERSION_NAME
+            ) { downloaded, total ->
+                val effectiveTotal = if (total > 0L) total else info.apkSizeBytes
+                val progress = if (effectiveTotal > 0L) {
+                    (downloaded.toFloat() / effectiveTotal.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                _uiState.update {
+                    it.copy(
+                        updateDownloadedBytes = downloaded,
+                        updateTotalBytes = effectiveTotal,
+                        updateDownloadProgress = progress
+                    )
+                }
+            }
+
+            if (result.isSuccess) {
+                val apkFile = result.getOrThrow()
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadProgress = 1f,
+                        availableUpdate = null,
+                        updateDownloadError = null
+                    )
+                }
+                onApkReady(apkFile)
+            } else {
+                val err = result.exceptionOrNull()
+                if (err is kotlinx.coroutines.CancellationException) return@launch
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadError = "Gagal mengunduh otomatis (${err?.message ?: "server bermasalah"}). Coba lagi atau unduh manual lewat GitHub."
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        _uiState.update {
+            it.copy(
+                isDownloadingUpdate = false,
+                updateDownloadProgress = 0f,
+                updateDownloadedBytes = 0L,
+                updateTotalBytes = 0L
+            )
+        }
     }
 
     fun refreshRootStatus() {

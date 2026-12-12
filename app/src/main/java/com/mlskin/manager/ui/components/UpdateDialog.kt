@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -32,13 +33,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mlskin.manager.data.AppUpdateInfo
 import com.mlskin.manager.ui.screens.formatBytes
+import com.mlskin.manager.ui.theme.CrimsonError
 import com.mlskin.manager.ui.theme.GoldPrimary
+import com.mlskin.manager.ui.theme.PrimaryCyan
 import com.mlskin.manager.ui.theme.TextPrimary
 import com.mlskin.manager.ui.theme.TextSecondary
 import dev.chrisbanes.haze.HazeState
@@ -50,10 +58,19 @@ import dev.chrisbanes.haze.hazeEffect
 fun UpdateAvailableDialog(
     updateInfo: AppUpdateInfo,
     hazeState: HazeState,
+    isDownloading: Boolean,
+    downloadProgress: Float,
+    downloadedBytes: Long,
+    totalBytes: Long,
+    downloadError: String?,
     onDismiss: () -> Unit,
-    onUpdateClick: () -> Unit
+    onUpdateClick: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onManualGithubClick: () -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
+    BackHandler {
+        if (isDownloading) onCancelDownload() else onDismiss()
+    }
 
     val shape = RoundedCornerShape(24.dp)
     val subtitle = if (updateInfo.apkSizeBytes > 0L) {
@@ -102,7 +119,7 @@ fun UpdateAvailableDialog(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss
+                onClick = { if (!isDownloading) onDismiss() }
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -130,7 +147,7 @@ fun UpdateAvailableDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 20.dp),
+                        .padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -147,11 +164,11 @@ fun UpdateAvailableDialog(
                         color = Color.White.copy(alpha = 0.72f),
                         textAlign = TextAlign.Center
                     )
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(16.dp))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 260.dp)
+                            .heightIn(max = 220.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -207,6 +224,86 @@ fun UpdateAvailableDialog(
                             }
                         }
                     }
+
+                    if (isDownloading) {
+                        Spacer(Modifier.height(14.dp))
+                        val percent = (downloadProgress * 100).toInt().coerceIn(0, 100)
+                        val progressLabel = if (totalBytes > 0L) {
+                            "Mengunduh APK... $percent% (${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)})"
+                        } else {
+                            "Mengunduh APK... ${formatBytes(downloadedBytes)}"
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (totalBytes > 0L) {
+                                LinearProgressIndicator(
+                                    progress = { downloadProgress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(4.dp)),
+                                    color = PrimaryCyan,
+                                    trackColor = Color.White.copy(alpha = 0.14f),
+                                    strokeCap = StrokeCap.Round
+                                )
+                            } else {
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(4.dp)),
+                                    color = PrimaryCyan,
+                                    trackColor = Color.White.copy(alpha = 0.14f),
+                                    strokeCap = StrokeCap.Round
+                                )
+                            }
+                            Text(
+                                text = progressLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PrimaryCyan,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    } else if (downloadError != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = downloadError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = CrimsonError,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    val manualHint = buildAnnotatedString {
+                        withStyle(SpanStyle(color = Color.White.copy(alpha = 0.62f))) {
+                            append("Jika server bermasalah, ")
+                        }
+                        withStyle(
+                            SpanStyle(
+                                color = PrimaryCyan,
+                                fontWeight = FontWeight.Medium,
+                                textDecoration = TextDecoration.Underline
+                            )
+                        ) {
+                            append("unduh manual lewat GitHub")
+                        }
+                    }
+                    Text(
+                        text = manualHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onManualGithubClick)
+                            .padding(vertical = 4.dp)
+                    )
                 }
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
@@ -221,11 +318,11 @@ fun UpdateAvailableDialog(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clickable(onClick = onDismiss),
+                            .clickable(onClick = if (isDownloading) onCancelDownload else onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Later",
+                            text = if (isDownloading) "Batal" else "Later",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Normal,
                             color = TextSecondary.copy(alpha = 0.95f)
@@ -238,14 +335,14 @@ fun UpdateAvailableDialog(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .clickable(onClick = onUpdateClick),
+                            .clickable(enabled = !isDownloading, onClick = onUpdateClick),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Update",
+                            text = if (isDownloading) "Mengunduh..." else "Update",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = if (isDownloading) Color.White.copy(alpha = 0.45f) else Color.White
                         )
                     }
                 }

@@ -97,5 +97,6 @@ data class AppUpdateInfo(
     val releaseTitle: String,
     val changelog: String,
     val releaseUrl: String,
-    val apkSizeBytes: Long
+    val apkSizeBytes: Long,
+    val apkDownloadUrl: String = ""
 )
