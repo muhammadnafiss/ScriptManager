@@ -5,9 +5,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.mlskin.manager.BuildConfig
 import com.mlskin.manager.core.RootShell
 import com.mlskin.manager.core.SkinInstallerEngine
+import com.mlskin.manager.core.UpdateCheckResult
+import com.mlskin.manager.core.UpdateChecker
 import com.mlskin.manager.data.AppSettings
+import com.mlskin.manager.data.AppUpdateInfo
 import com.mlskin.manager.data.InstalledSkinRecord
 import com.mlskin.manager.data.QueueItem
 import com.mlskin.manager.data.QueueItemStatus
@@ -31,6 +35,8 @@ data class MainUiState(
     val isRestoring: Boolean = false,
     val restoreProgressText: String? = null,
     val backupSizeBytes: Long = 0L,
+    val availableUpdate: AppUpdateInfo? = null,
+    val isCheckingUpdate: Boolean = false,
     val snackbarMessage: String? = null
 )
 
@@ -59,7 +65,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             refreshRootStatus()
+            checkForUpdates(silent = true)
         }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) {
+        if (_uiState.value.isCheckingUpdate) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingUpdate = true) }
+            when (val result = UpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = result.info
+                        )
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            snackbarMessage = if (!silent) {
+                                "Aplikasi sudah versi terbaru (v${result.currentVersion})"
+                            } else {
+                                it.snackbarMessage
+                            }
+                        )
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            snackbarMessage = if (!silent) result.message else it.snackbarMessage
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(availableUpdate = null) }
     }
 
     fun refreshRootStatus() {

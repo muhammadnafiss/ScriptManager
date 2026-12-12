@@ -1,17 +1,15 @@
-name: Build Script Manager APK
+name: Build Android APK
 
 on:
   push:
     branches: [ main, master ]
-    paths-ignore:
-      - 'SFileDownloader/**'
-      - '.github/workflows/build-sfile-downloader.yml'
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
-    paths-ignore:
-      - 'SFileDownloader/**'
-      - '.github/workflows/build-sfile-downloader.yml'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -22,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -38,13 +36,26 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: ScriptManager-debug-apk
+          name: MLSkinManager-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Upload Release APK (Signed with Debug Key)
         uses: actions/upload-artifact@v4
         with:
-          name: ScriptManager-release-apk
+          name: MLSkinManager-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Prepare Release APK for GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mkdir -p release-assets
+          cp app/build/outputs/apk/release/app-release.apk "release-assets/MLSkinManager-${GITHUB_REF_NAME}.apk"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*.apk

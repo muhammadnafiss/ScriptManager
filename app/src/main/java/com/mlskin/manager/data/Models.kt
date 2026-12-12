@@ -1,6 +1,7 @@
 package com.mlskin.manager.data
 
 import android.net.Uri
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -68,4 +69,33 @@ data class RootCheckResult(
     val suVersion: String = "",
     val targetExists: Boolean = false,
     val errorMessage: String? = null
+)
+
+@Serializable
+data class GitHubAssetDto(
+    val name: String = "",
+    val size: Long = 0L,
+    @SerialName("browser_download_url")
+    val browserDownloadUrl: String = ""
+)
+
+@Serializable
+data class GitHubReleaseDto(
+    @SerialName("tag_name")
+    val tagName: String = "",
+    val name: String? = null,
+    val body: String? = null,
+    @SerialName("html_url")
+    val htmlUrl: String = "",
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
+    val assets: List<GitHubAssetDto> = emptyList()
+)
+
+data class AppUpdateInfo(
+    val versionName: String,
+    val releaseTitle: String,
+    val changelog: String,
+    val releaseUrl: String,
+    val apkSizeBytes: Long
 )

@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.mlskin.manager.BuildConfig
 import com.mlskin.manager.data.AppSettings
 import com.mlskin.manager.ui.MainUiState
 import com.mlskin.manager.ui.theme.GoldPrimary
@@ -50,7 +54,8 @@ fun SettingsScreen(
     onToggleAutoBackup: (Boolean) -> Unit,
     onToggleGlobalMount: (Boolean) -> Unit,
     onClearCache: () -> Unit,
-    onRefreshRoot: () -> Unit
+    onRefreshRoot: () -> Unit,
+    onCheckUpdate: () -> Unit
 ) {
     var pathDraft by remember { mutableStateOf(uiState.settings.targetAssetsPath) }
 
@@ -231,6 +236,47 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Bersihkan Cache Ekstraksi Sementara")
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+                border = BorderStroke(1.dp, OutlineSubtle)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Pembaruan Aplikasi",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Versi saat ini: v${BuildConfig.VERSION_NAME} • Cek otomatis ke GitHub Releases saat aplikasi dibuka.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    OutlinedButton(
+                        onClick = onCheckUpdate,
+                        enabled = !uiState.isCheckingUpdate,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (uiState.isCheckingUpdate) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Memeriksa Update...")
+                        } else {
+                            Text("Cek Update Sekarang")
+                        }
                     }
                 }
             }
