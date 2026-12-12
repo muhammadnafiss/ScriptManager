@@ -168,7 +168,7 @@ fun CatalogScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Script Manager",
+                            text = "Script Downloader",
                             color = TextPrimary,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -780,7 +780,7 @@ private fun BrowseTab(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 72.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 112.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(items = displayed, key = { "${it.sourceId}_${it.id}" }) { item ->
@@ -1226,7 +1226,7 @@ private fun SourcesTab(
     val isAllSelected = selectedFilterId == SFileRepository.ALL_SOURCES_ID
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 72.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(key = "all_sources_card") {
@@ -1560,7 +1560,7 @@ private fun DownloadsTab(
     } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 72.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (activeDownloads.isNotEmpty()) {

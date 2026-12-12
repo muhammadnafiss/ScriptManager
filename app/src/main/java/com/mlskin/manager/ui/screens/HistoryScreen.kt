@@ -129,7 +129,7 @@ fun HistoryScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -140,7 +140,7 @@ fun HistoryScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Skin Terpasang",
+                        text = "Script Terpasang",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -218,12 +218,12 @@ fun HistoryScreen(
                             modifier = Modifier.size(40.dp)
                         )
                         Text(
-                            text = "Belum ada skin terpasang",
+                            text = "Belum ada script terpasang",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Skin yang kamu pasang lewat tab Install akan muncul di sini lengkap dengan daftar file & opsi 1-tap Restore.",
+                            text = "Script yang kamu pasang lewat tab Pasang akan muncul di sini lengkap dengan daftar file & opsi 1-tap Restore.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
