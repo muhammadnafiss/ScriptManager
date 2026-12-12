@@ -66,21 +66,6 @@ private fun ScriptManagerApp(
     val hazeState = remember { HazeState() }
     val context = LocalContext.current
 
-    val availableUpdate = uiState.availableUpdate
-    if (availableUpdate != null) {
-        UpdateAvailableDialog(
-            updateInfo = availableUpdate,
-            onDismiss = installerViewModel::dismissUpdateDialog,
-            onUpdateClick = {
-                installerViewModel.dismissUpdateDialog()
-                runCatching {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(availableUpdate.releaseUrl))
-                    context.startActivity(intent)
-                }
-            }
-        )
-    }
-
     LaunchedEffect(uiState.snackbarMessage) {
         val message = uiState.snackbarMessage
         if (message != null) {
@@ -155,6 +140,22 @@ private fun ScriptManagerApp(
                 onSelectTab = { selectedTab = it },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
+
+            val availableUpdate = uiState.availableUpdate
+            if (availableUpdate != null) {
+                UpdateAvailableDialog(
+                    updateInfo = availableUpdate,
+                    hazeState = hazeState,
+                    onDismiss = installerViewModel::dismissUpdateDialog,
+                    onUpdateClick = {
+                        installerViewModel.dismissUpdateDialog()
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(availableUpdate.releaseUrl))
+                            context.startActivity(intent)
+                        }
+                    }
+                )
+            }
         }
     }
 }
