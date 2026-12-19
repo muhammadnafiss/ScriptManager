@@ -429,6 +429,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun installApkWithRootFallback(apkFile: File, onFallbackIntent: (File) -> Unit) {
+        val currentSettings = _uiState.value.settings
+        val canSilentRoot = currentSettings.silentRootUpdateInstall &&
+            _uiState.value.rootStatus?.isRooted == true
+
+        if (!canSilentRoot) {
+            onFallbackIntent(apkFile)
+            return
+        }
+
+        viewModelScope.launch {
+            showMessage("Memasang pembaruan via Root...")
+            val result = RootShell.installApkSilent(
+                apkFilePath = apkFile.absolutePath,
+                useGlobalMountNamespace = currentSettings.useGlobalMountNamespace
+            )
+            if (result.isSuccess) {
+                showMessage("Pembaruan berhasil dipasang via Root!")
+            } else {
+                showMessage("Install via Root gagal, membuka installer Android...")
+                onFallbackIntent(apkFile)
+            }
+        }
+    }
+
+    fun toggleMirrorDownloads(enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = _uiState.value.settings.copy(mirrorDownloadsToPublic = enabled)
+            repository.saveSettings(updated)
+            _uiState.update { it.copy(settings = updated) }
+        }
+    }
+
+    fun toggleAutoQueueAfterDownload(enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = _uiState.value.settings.copy(autoQueueAfterDownload = enabled)
+            repository.saveSettings(updated)
+            _uiState.update { it.copy(settings = updated) }
+        }
+    }
+
+    fun toggleSilentRootUpdate(enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = _uiState.value.settings.copy(silentRootUpdateInstall = enabled)
+            repository.saveSettings(updated)
+            _uiState.update { it.copy(settings = updated) }
+        }
+    }
+
     fun clearStagingCache() {
         viewModelScope.launch {
             repository.clearStagingCache()

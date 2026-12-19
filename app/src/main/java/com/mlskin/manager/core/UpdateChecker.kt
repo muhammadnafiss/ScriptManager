@@ -177,8 +177,16 @@ object UpdateChecker {
 
             onProgress(downloadedBytes, if (totalBytes > 0L) totalBytes else downloadedBytes)
 
+            if (totalBytes > 0L && downloadedBytes != totalBytes) {
+                throw IllegalStateException("Unduhan tidak lengkap ($downloadedBytes / $totalBytes byte).")
+            }
+
             if (downloadedBytes < 100_000L) {
                 throw IllegalStateException("File APK tidak valid atau terlalu kecil.")
+            }
+
+            if (!isValidApkHeader(tempFile)) {
+                throw IllegalStateException("File unduhan bukan APK yang valid (header ZIP rusak).")
             }
 
             if (destFile.exists()) destFile.delete()
@@ -194,6 +202,21 @@ object UpdateChecker {
         } finally {
             connection?.disconnect()
         }
+    }
+
+    private fun isValidApkHeader(file: File): Boolean {
+        return runCatching {
+            if (file.length() < 4L) return@runCatching false
+            val header = ByteArray(4)
+            file.inputStream().use { input ->
+                if (input.read(header) != 4) return@runCatching false
+            }
+            // APK is a ZIP archive: local file header (PK\x03\x04) or empty archive (PK\x05\x06)
+            header[0] == 0x50.toByte() &&
+                header[1] == 0x4B.toByte() &&
+                ((header[2] == 0x03.toByte() && header[3] == 0x04.toByte()) ||
+                    (header[2] == 0x05.toByte() && header[3] == 0x06.toByte()))
+        }.getOrDefault(false)
     }
 
     /**

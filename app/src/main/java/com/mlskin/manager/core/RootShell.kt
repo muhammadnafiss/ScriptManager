@@ -67,6 +67,22 @@ object RootShell {
         }
     }
 
+    suspend fun installApkSilent(
+        apkFilePath: String,
+        useGlobalMountNamespace: Boolean
+    ): ShellResult = withContext(Dispatchers.IO) {
+        val tmpApk = "/data/local/tmp/scriptmanager_update.apk"
+        val script = """
+            cp -f ${quote(apkFilePath)} ${quote(tmpApk)} &&
+            chmod 644 ${quote(tmpApk)} &&
+            pm install -r ${quote(tmpApk)}
+            rc=$?
+            rm -f ${quote(tmpApk)}
+            exit ${'$'}rc
+        """.trimIndent()
+        exec(script, useGlobalMountNamespace)
+    }
+
     suspend fun checkRootAndTarget(
         targetPath: String,
         useGlobalMountNamespace: Boolean

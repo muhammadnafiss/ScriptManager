@@ -105,9 +105,14 @@ private fun ScriptManagerApp(
                 when (selectedTab) {
                     0 -> CatalogScreen(
                         viewModel = catalogViewModel,
+                        mirrorDownloadsToPublic = uiState.settings.mirrorDownloadsToPublic,
+                        autoQueueAfterDownload = uiState.settings.autoQueueAfterDownload,
                         onInstallDownloadedScript = { script ->
                             installerViewModel.addLocalZipFile(script.filePath, script.name)
                             selectedTab = 1
+                        },
+                        onAutoQueueDownloadedScript = { script ->
+                            installerViewModel.addLocalZipFile(script.filePath, script.name)
                         }
                     )
                     1 -> InstallScreen(
@@ -116,7 +121,10 @@ private fun ScriptManagerApp(
                         onAddZips = installerViewModel::addZipFiles,
                         onRemoveQueueItem = installerViewModel::removeQueueItem,
                         onClearQueue = installerViewModel::clearQueue,
-                        onStartInstall = installerViewModel::startBatchInstall
+                        onStartInstall = installerViewModel::startBatchInstall,
+                        onLaunchMlbb = {
+                            launchMlbbApp(context, uiState.settings.resolveMlbbPackageName())
+                        }
                     )
                     2 -> HistoryScreen(
                         uiState = uiState,
@@ -128,8 +136,14 @@ private fun ScriptManagerApp(
                         onUpdateTargetPath = installerViewModel::updateTargetPath,
                         onToggleAutoBackup = installerViewModel::toggleAutoBackup,
                         onToggleGlobalMount = installerViewModel::toggleGlobalMountNamespace,
+                        onToggleMirrorDownloads = installerViewModel::toggleMirrorDownloads,
+                        onToggleAutoQueue = installerViewModel::toggleAutoQueueAfterDownload,
+                        onToggleSilentRootUpdate = installerViewModel::toggleSilentRootUpdate,
                         onClearCache = installerViewModel::clearStagingCache,
                         onRefreshRoot = installerViewModel::refreshRootStatus,
+                        onLaunchMlbb = {
+                            launchMlbbApp(context, uiState.settings.resolveMlbbPackageName())
+                        },
                         onCheckUpdate = { installerViewModel.checkForUpdates(silent = false) }
                     )
                 }
@@ -157,7 +171,9 @@ private fun ScriptManagerApp(
                     onDismiss = installerViewModel::dismissUpdateDialog,
                     onUpdateClick = {
                         installerViewModel.startUpdateDownload { apkFile ->
-                            installApkFile(context, apkFile)
+                            installerViewModel.installApkWithRootFallback(apkFile) { file ->
+                                installApkFile(context, file)
+                            }
                         }
                     },
                     onCancelDownload = installerViewModel::cancelUpdateDownload,
@@ -171,6 +187,28 @@ private fun ScriptManagerApp(
                 )
             }
         }
+    }
+}
+
+private fun launchMlbbApp(context: Context, packageName: String) {
+    runCatching {
+        val intent = context.packageManager.getLaunchIntentForPackage(packageName)
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } else {
+            android.widget.Toast.makeText(
+                context,
+                "Aplikasi $packageName tidak ditemukan di perangkat.",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
+    }.onFailure {
+        android.widget.Toast.makeText(
+            context,
+            "Gagal membuka $packageName: ${it.message}",
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
     }
 }
 

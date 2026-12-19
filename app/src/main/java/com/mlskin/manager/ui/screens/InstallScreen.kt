@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Warning
@@ -67,7 +68,8 @@ fun InstallScreen(
     onAddZips: (List<Uri>) -> Unit,
     onRemoveQueueItem: (String) -> Unit,
     onClearQueue: () -> Unit,
-    onStartInstall: () -> Unit
+    onStartInstall: () -> Unit,
+    onLaunchMlbb: () -> Unit
 ) {
     val zipPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -277,6 +279,19 @@ fun InstallScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
+                        Spacer(Modifier.height(4.dp))
+                        OutlinedButton(
+                            onClick = onLaunchMlbb,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Buka MLBB")
+                        }
                     }
                 }
             }

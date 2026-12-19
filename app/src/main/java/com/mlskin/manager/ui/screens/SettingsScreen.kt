@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -66,8 +67,12 @@ fun SettingsScreen(
     onUpdateTargetPath: (String) -> Unit,
     onToggleAutoBackup: (Boolean) -> Unit,
     onToggleGlobalMount: (Boolean) -> Unit,
+    onToggleMirrorDownloads: (Boolean) -> Unit,
+    onToggleAutoQueue: (Boolean) -> Unit,
+    onToggleSilentRootUpdate: (Boolean) -> Unit,
     onClearCache: () -> Unit,
     onRefreshRoot: () -> Unit,
+    onLaunchMlbb: () -> Unit,
     onCheckUpdate: () -> Unit
 ) {
     var pathDraft by remember { mutableStateOf(uiState.settings.targetAssetsPath) }
@@ -219,6 +224,81 @@ fun SettingsScreen(
                             onCheckedChange = onToggleGlobalMount
                         )
                     }
+
+                    HorizontalDivider(color = OutlineSubtle)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Salin Unduhan ke Folder Publik",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Nonaktif menghemat ruang 2x lipat. Aktifkan jika ingin melihat file .zip di Download/SFileScripts lewat File Manager.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = uiState.settings.mirrorDownloadsToPublic,
+                            onCheckedChange = onToggleMirrorDownloads
+                        )
+                    }
+
+                    HorizontalDivider(color = OutlineSubtle)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Auto-Antre Setelah Unduhan Selesai",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Otomatis masukkan file .zip yang baru selesai diunduh ke tab Pasang.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = uiState.settings.autoQueueAfterDownload,
+                            onCheckedChange = onToggleAutoQueue
+                        )
+                    }
+
+                    HorizontalDivider(color = OutlineSubtle)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Update Aplikasi Senyap via Root",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Pasang update APK otomatis lewat pm install -r jika root aktif (fallback ke installer Android bila gagal).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = uiState.settings.silentRootUpdateInstall,
+                            onCheckedChange = onToggleSilentRootUpdate
+                        )
+                    }
                 }
             }
         }
@@ -250,6 +330,18 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Bersihkan Cache Ekstraksi Sementara")
+                    }
+                    OutlinedButton(
+                        onClick = onLaunchMlbb,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Buka MLBB (${uiState.settings.resolveMlbbPackageName()})")
                     }
                 }
             }

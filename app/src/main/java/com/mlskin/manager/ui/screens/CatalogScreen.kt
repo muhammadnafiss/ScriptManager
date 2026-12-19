@@ -140,7 +140,10 @@ private val QUICK_TAGS = listOf(
 @Composable
 fun CatalogScreen(
     viewModel: SFileViewModel,
-    onInstallDownloadedScript: (DownloadedScript) -> Unit
+    mirrorDownloadsToPublic: Boolean = false,
+    autoQueueAfterDownload: Boolean = false,
+    onInstallDownloadedScript: (DownloadedScript) -> Unit,
+    onAutoQueueDownloadedScript: ((DownloadedScript) -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsState()
     var showAddSourceDialog by remember { mutableStateOf(false) }
@@ -333,7 +336,9 @@ fun CatalogScreen(
                         activeDownloads = state.activeDownloads,
                         downloads = state.downloadedScripts,
                         onCancelDownload = viewModel::cancelDownload,
-                        onInstallScript = onInstallDownloadedScript
+                        onInstallScript = onInstallDownloadedScript,
+                        onDeleteScript = viewModel::deleteDownloadedScript,
+                        onDeleteAllScripts = viewModel::deleteAllDownloadedScripts
                     )
                 }
             }
@@ -413,7 +418,17 @@ fun CatalogScreen(
         WebViewDownloadDialog(
             item = downloadItem,
             onDismiss = viewModel::dismissInAppDownloader,
-            onStartDirectDownload = viewModel::startDirectDownload
+            onStartDirectDownload = { url, fileName, userAgent, referer, cookies ->
+                viewModel.startDirectDownload(
+                    url = url,
+                    fileName = fileName,
+                    userAgent = userAgent,
+                    referer = referer,
+                    cookies = cookies,
+                    mirrorToPublic = mirrorDownloadsToPublic,
+                    onCompleted = if (autoQueueAfterDownload) onAutoQueueDownloadedScript else null
+                )
+            }
         )
     }
 
@@ -1526,9 +1541,43 @@ private fun DownloadsTab(
     activeDownloads: List<ActiveDownload>,
     downloads: List<DownloadedScript>,
     onCancelDownload: (Long) -> Unit,
-    onInstallScript: (DownloadedScript) -> Unit
+    onInstallScript: (DownloadedScript) -> Unit,
+    onDeleteScript: (DownloadedScript) -> Unit,
+    onDeleteAllScripts: () -> Unit
 ) {
     val context = LocalContext.current
+    var showDeleteAllConfirm by remember { mutableStateOf(false) }
+
+    if (showDeleteAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteAllConfirm = false },
+            containerColor = SurfaceCard,
+            title = { Text("Hapus Semua Unduhan?", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Semua ${downloads.size} file .zip script yang sudah diunduh akan dihapus dari penyimpanan.",
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAllConfirm = false
+                        onDeleteAllScripts()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonError, contentColor = Color.White)
+                ) {
+                    Text("Hapus Semua", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteAllConfirm = false }) {
+                    Text("Batal", color = TextSecondary)
+                }
+            }
+        )
+    }
 
     if (activeDownloads.isEmpty() && downloads.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1661,15 +1710,32 @@ private fun DownloadsTab(
                 }
             }
 
-            if (downloads.isNotEmpty() && activeDownloads.isNotEmpty()) {
+            if (downloads.isNotEmpty()) {
                 item(key = "completed_header") {
-                    Text(
-                        text = "Selesai Diunduh (${downloads.size})",
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 4.dp, end = 2.dp, top = 6.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Selesai Diunduh (${downloads.size})",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Hapus Semua",
+                            color = CrimsonError,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { showDeleteAllConfirm = true }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
 
@@ -1738,6 +1804,18 @@ private fun DownloadsTab(
                                 Icons.Rounded.Share,
                                 contentDescription = "Bagikan",
                                 tint = PrimaryCyan,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { onDeleteScript(script) },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Delete,
+                                contentDescription = "Hapus",
+                                tint = CrimsonError,
                                 modifier = Modifier.size(17.dp)
                             )
                         }

@@ -359,6 +359,7 @@ class SFileRepository(private val context: Context) {
         userAgent: String,
         referer: String,
         cookies: String?,
+        mirrorToPublic: Boolean = false,
         onProgress: (bytesDownloaded: Long, totalBytes: Long, speedBytesPerSec: Long, status: String) -> Unit
     ): File = withContext(Dispatchers.IO) {
         onProgress(0L, -1L, 0L, "Menghubungkan ke server...")
@@ -501,8 +502,10 @@ class SFileRepository(private val context: Context) {
 
             onProgress(downloaded, if (totalBytes > 0L) totalBytes else downloaded, 0L, "Menyimpan...")
 
-            // Also mirror a copy to public Download/SFileScripts/ on Android 10+ so it's visible in File Manager
-            runCatching { exportToPublicDownloads(finalFile, fileName) }
+            // Optionally mirror a copy to public Download/SFileScripts/ so it's visible in File Manager
+            if (mirrorToPublic) {
+                runCatching { exportToPublicDownloads(finalFile, fileName) }
+            }
 
             finalFile
         } catch (e: Exception) {
@@ -598,6 +601,37 @@ class SFileRepository(private val context: Context) {
         }
 
         byKey.values.sortedByDescending { it.lastModified }
+    }
+
+    suspend fun deleteDownloadedScript(filePath: String): Boolean = withContext(Dispatchers.IO) {
+        val file = File(filePath)
+        val deletedPrimary = if (file.exists()) file.delete() else false
+        // Also remove matching file in public Download/SFileScripts/ if present
+        val publicFile = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "$DOWNLOAD_SUBDIR/${file.name}"
+        )
+        val deletedPublic = if (publicFile.exists() && publicFile.absolutePath != file.absolutePath) {
+            publicFile.delete()
+        } else false
+        deletedPrimary || deletedPublic
+    }
+
+    suspend fun deleteAllDownloadedScripts(): Int = withContext(Dispatchers.IO) {
+        var count = 0
+        appScriptsDir().listFiles()
+            ?.filter { it.isFile }
+            ?.forEach { if (it.delete()) count++ }
+        val publicDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            DOWNLOAD_SUBDIR
+        )
+        if (publicDir.exists() && publicDir.isDirectory) {
+            publicDir.listFiles()
+                ?.filter { it.isFile }
+                ?.forEach { if (it.delete()) count++ }
+        }
+        count
     }
 
     private fun mergeItems(newer: List<SFileItem>, older: List<SFileItem>): List<SFileItem> {

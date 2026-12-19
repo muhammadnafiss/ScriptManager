@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicLong
 
 enum class CatalogSubTab {
@@ -60,6 +61,8 @@ data class SFileUiState(
     val detailError: String? = null,
     // WebView download modal
     val downloadWebViewItem: SFileItem? = null,
+    // Precomputed off main thread (Dispatchers.Default)
+    val displayedItems: List<SFileItem> = emptyList(),
     // Downloaded scripts
     val activeDownloads: List<ActiveDownload> = emptyList(),
     val downloadedScripts: List<DownloadedScript> = emptyList()
@@ -69,47 +72,6 @@ data class SFileUiState(
 
     val activeSource: SFileSource?
         get() = if (isAllSourcesMode) null else sources.firstOrNull { it.id == selectedSourceFilter }
-
-    val displayedItems: List<SFileItem>
-        get() {
-            val sourceScoped = if (isAllSourcesMode) {
-                mergedItems
-            } else {
-                mergedItems.filter { it.sourceId == selectedSourceFilter }
-            }
-
-            val queryTokens = buildList {
-                if (!selectedTag.isNullOrBlank()) add(selectedTag.lowercase())
-                searchQuery.trim().lowercase()
-                    .split(Regex("\\s+"))
-                    .filter { it.isNotBlank() }
-                    .forEach { add(it) }
-            }
-
-            val filtered = if (queryTokens.isEmpty()) {
-                sourceScoped
-            } else {
-                sourceScoped.filter { item ->
-                    val haystack = "${item.title} ${item.size} ${item.sourceName} ${item.uploadDate.orEmpty()}".lowercase()
-                    queryTokens.all { token -> haystack.contains(token) }
-                }
-            }
-
-            return when (sortOption) {
-                SortOption.NEWEST -> filtered.sortedWith(
-                    compareByDescending<SFileItem> { it.uploadTimestamp > 0L }
-                        .thenByDescending { it.uploadTimestamp }
-                        .thenBy { it.orderIndex }
-                )
-                SortOption.OLDEST -> filtered.sortedWith(
-                    compareBy<SFileItem> { it.uploadTimestamp > 0L }
-                        .thenByDescending { if (it.uploadTimestamp == 0L) it.orderIndex else 0 }
-                        .thenBy { it.uploadTimestamp }
-                )
-                SortOption.NAME_ASC -> filtered.sortedBy { it.title.lowercase() }
-                SortOption.NAME_DESC -> filtered.sortedByDescending { it.title.lowercase() }
-            }
-        }
 }
 
 class SFileViewModel(application: Application) : AndroidViewModel(application) {
@@ -121,6 +83,7 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
 
     private var syncJob: Job? = null
     private var dateEnrichJob: Job? = null
+    private var filterJob: Job? = null
     private val downloadIdGen = AtomicLong(1L)
     private val activeDownloadJobs = LinkedHashMap<Long, Job>()
 
@@ -228,6 +191,83 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
                 indexedPages = indexedPages
             )
         }
+        scheduleRecomputeDisplayed(debounceMs = 0L, triggerDateEnrich = false)
+    }
+
+    private fun scheduleRecomputeDisplayed(
+        debounceMs: Long = 0L,
+        triggerDateEnrich: Boolean = true
+    ) {
+        filterJob?.cancel()
+        filterJob = viewModelScope.launch {
+            if (debounceMs > 0L) {
+                delay(debounceMs)
+            }
+            val snapshot = _uiState.value
+            val computed = withContext(Dispatchers.Default) {
+                computeDisplayedItems(
+                    mergedItems = snapshot.mergedItems,
+                    selectedSourceFilter = snapshot.selectedSourceFilter,
+                    selectedTag = snapshot.selectedTag,
+                    searchQuery = snapshot.searchQuery,
+                    sortOption = snapshot.sortOption
+                )
+            }
+            _uiState.update { it.copy(displayedItems = computed) }
+            if (triggerDateEnrich) {
+                scheduleDateEnrichment()
+            }
+        }
+    }
+
+    private fun computeDisplayedItems(
+        mergedItems: List<SFileItem>,
+        selectedSourceFilter: String,
+        selectedTag: String?,
+        searchQuery: String,
+        sortOption: SortOption
+    ): List<SFileItem> {
+        val sourceScoped = if (selectedSourceFilter == SFileRepository.ALL_SOURCES_ID) {
+            mergedItems
+        } else {
+            mergedItems.filter { it.sourceId == selectedSourceFilter }
+        }
+
+        val queryTokens = buildList {
+            if (!selectedTag.isNullOrBlank()) add(selectedTag.lowercase())
+            searchQuery.trim().lowercase()
+                .split(WHITESPACE_REGEX)
+                .filter { it.isNotBlank() }
+                .forEach { add(it) }
+        }
+
+        val filtered = if (queryTokens.isEmpty()) {
+            sourceScoped
+        } else {
+            sourceScoped.filter { item ->
+                val haystack = "${item.title} ${item.size} ${item.sourceName} ${item.uploadDate.orEmpty()}".lowercase()
+                queryTokens.all { token -> haystack.contains(token) }
+            }
+        }
+
+        return when (sortOption) {
+            SortOption.NEWEST -> filtered.sortedWith(
+                compareByDescending<SFileItem> { it.uploadTimestamp > 0L }
+                    .thenByDescending { it.uploadTimestamp }
+                    .thenBy { it.orderIndex }
+            )
+            SortOption.OLDEST -> filtered.sortedWith(
+                compareBy<SFileItem> { it.uploadTimestamp > 0L }
+                    .thenByDescending { if (it.uploadTimestamp == 0L) it.orderIndex else 0 }
+                    .thenBy { it.uploadTimestamp }
+            )
+            SortOption.NAME_ASC -> filtered.sortedBy { it.title.lowercase() }
+            SortOption.NAME_DESC -> filtered.sortedByDescending { it.title.lowercase() }
+        }
+    }
+
+    companion object {
+        private val WHITESPACE_REGEX = Regex("\\s+")
     }
 
     fun selectTab(tab: CatalogSubTab) {
@@ -247,24 +287,24 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         rebuildMergedState()
-        scheduleDateEnrichment()
+        scheduleRecomputeDisplayed(debounceMs = 0L, triggerDateEnrich = true)
     }
 
     fun selectSortOption(option: SortOption) {
         _uiState.update { it.copy(sortOption = option) }
-        scheduleDateEnrichment()
+        scheduleRecomputeDisplayed(debounceMs = 0L, triggerDateEnrich = true)
     }
 
     fun onSearchQueryChange(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
-        scheduleDateEnrichment()
+        scheduleRecomputeDisplayed(debounceMs = 180L, triggerDateEnrich = true)
     }
 
     fun onQuickTagSelect(tag: String?) {
         _uiState.update { current ->
             current.copy(selectedTag = if (current.selectedTag == tag) null else tag)
         }
-        scheduleDateEnrichment()
+        scheduleRecomputeDisplayed(debounceMs = 0L, triggerDateEnrich = true)
     }
 
     fun enrichVisibleDatesNow() {
@@ -631,7 +671,9 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
         fileName: String,
         userAgent: String,
         referer: String,
-        cookies: String?
+        cookies: String?,
+        mirrorToPublic: Boolean = false,
+        onCompleted: ((DownloadedScript) -> Unit)? = null
     ) {
         val downloadId = downloadIdGen.getAndIncrement()
         val initialEntry = ActiveDownload(
@@ -651,12 +693,13 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
 
         val job = viewModelScope.launch {
             try {
-                repository.downloadFileDirect(
+                val downloadedFile = repository.downloadFileDirect(
                     url = url,
                     fileName = fileName,
                     userAgent = userAgent,
                     referer = referer,
-                    cookies = cookies
+                    cookies = cookies,
+                    mirrorToPublic = mirrorToPublic
                 ) { downloaded, total, speed, status ->
                     _uiState.update { state ->
                         state.copy(
@@ -682,6 +725,14 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 refreshDownloads()
+                onCompleted?.invoke(
+                    DownloadedScript(
+                        name = fileName,
+                        sizeBytes = downloadedFile.length(),
+                        lastModified = downloadedFile.lastModified(),
+                        filePath = downloadedFile.absolutePath
+                    )
+                )
             } catch (_: CancellationException) {
                 activeDownloadJobs.remove(downloadId)
                 _uiState.update { state ->
@@ -770,6 +821,33 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val files = repository.listDownloadedScripts()
             _uiState.update { it.copy(downloadedScripts = files) }
+        }
+    }
+
+    fun deleteDownloadedScript(script: DownloadedScript) {
+        viewModelScope.launch {
+            val removed = repository.deleteDownloadedScript(script.filePath)
+            val files = repository.listDownloadedScripts()
+            _uiState.update {
+                it.copy(
+                    downloadedScripts = files,
+                    statusBanner = if (removed) "Dihapus: ${script.name}" else null,
+                    errorMessage = if (!removed) "Gagal menghapus ${script.name}" else null
+                )
+            }
+        }
+    }
+
+    fun deleteAllDownloadedScripts() {
+        viewModelScope.launch {
+            val removed = repository.deleteAllDownloadedScripts()
+            val files = repository.listDownloadedScripts()
+            _uiState.update {
+                it.copy(
+                    downloadedScripts = files,
+                    statusBanner = "Semua file unduhan dibersihkan ($removed file)."
+                )
+            }
         }
     }
 }

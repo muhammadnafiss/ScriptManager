@@ -8,8 +8,22 @@ import kotlinx.serialization.Serializable
 data class AppSettings(
     val targetAssetsPath: String = DEFAULT_MLBB_ASSETS_PATH,
     val autoBackup: Boolean = true,
-    val useGlobalMountNamespace: Boolean = true
+    val useGlobalMountNamespace: Boolean = true,
+    val mirrorDownloadsToPublic: Boolean = false,
+    val autoQueueAfterDownload: Boolean = false,
+    val silentRootUpdateInstall: Boolean = true
 ) {
+    fun resolveMlbbPackageName(): String {
+        val marker = "/Android/data/"
+        val idx = targetAssetsPath.indexOf(marker)
+        if (idx >= 0) {
+            val after = targetAssetsPath.substring(idx + marker.length)
+            val pkg = after.substringBefore('/').trim()
+            if (pkg.isNotBlank() && '.' in pkg) return pkg
+        }
+        return "com.mobile.legends"
+    }
+
     companion object {
         const val DEFAULT_MLBB_ASSETS_PATH =
             "/storage/emulated/0/Android/data/com.mobile.legends/files/dragon2017/assets"

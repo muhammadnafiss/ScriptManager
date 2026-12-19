@@ -22,11 +22,16 @@ object HeroIconRepository {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Volatile
-    private var heroEntries: List<Pair<Regex, HeroIconMatch>>? = null
+    private var heroLookupIndex: HeroLookupIndex? = null
 
-    private val memoryCache = LruCache<String, ImageBitmap>(140)
-    private val titleMatchCache = LruCache<String, HeroIconMatch>(600)
+    private val memoryCache = LruCache<String, ImageBitmap>(160)
+    private val titleMatchCache = LruCache<String, HeroIconMatch>(4000)
     private val noMatchSentinel = HeroIconMatch("", "")
+
+    private class HeroLookupIndex(
+        val singleWordMap: Map<String, HeroIconMatch>,
+        val multiWordEntries: List<Pair<Regex, HeroIconMatch>>
+    )
 
     private val aliases: Map<String, String> = mapOf(
         "yuzhong" to "Yu Zhong",
@@ -82,10 +87,10 @@ object HeroIconRepository {
         "obsidia" to "Obsidia"
     )
 
-    private fun ensureLoaded(context: Context): List<Pair<Regex, HeroIconMatch>> {
-        heroEntries?.let { return it }
+    private fun ensureLoaded(context: Context): HeroLookupIndex {
+        heroLookupIndex?.let { return it }
         synchronized(this) {
-            heroEntries?.let { return it }
+            heroLookupIndex?.let { return it }
             val rawMap: Map<String, String> = runCatching {
                 context.assets.open("hero_icons.json").bufferedReader().use { reader ->
                     json.decodeFromString<Map<String, String>>(reader.readText().trimStart('\uFEFF'))
@@ -112,18 +117,30 @@ object HeroIconRepository {
                 }
             }
 
-            // Sort longest pattern first so multi-word names match before short tokens
-            val compiled = patterns
+            val singleWordMap = HashMap<String, HeroIconMatch>()
+            val multiWordList = mutableListOf<Pair<Regex, HeroIconMatch>>()
+
+            // Sort longest pattern first so multi-word names and longer tokens win
+            patterns
                 .distinctBy { it.first }
                 .sortedByDescending { it.first.length }
-                .map { (token, match) ->
-                    val escaped = Regex.escape(token)
-                    val regex = Regex("""(?<![a-z0-9])$escaped(?![a-z0-9])""")
-                    regex to match
+                .forEach { (token, match) ->
+                    val isSimpleSingleWord = token.none { !it.isLetterOrDigit() }
+                    if (isSimpleSingleWord) {
+                        singleWordMap.putIfAbsent(token, match)
+                    } else {
+                        val escaped = Regex.escape(token)
+                        val regex = Regex("""(?<![a-z0-9])$escaped(?![a-z0-9])""")
+                        multiWordList.add(regex to match)
+                    }
                 }
 
-            heroEntries = compiled
-            return compiled
+            val index = HeroLookupIndex(
+                singleWordMap = singleWordMap,
+                multiWordEntries = multiWordList
+            )
+            heroLookupIndex = index
+            return index
         }
     }
 
@@ -134,13 +151,24 @@ object HeroIconRepository {
         }
 
         val normalized = title.lowercase()
-            .replace(Regex("[_\\-/.,()\\[\\]]+"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(NORMALIZE_SEPARATORS_REGEX, " ")
+            .replace(COLLAPSE_SPACES_REGEX, " ")
             .trim()
 
-        val entries = ensureLoaded(context)
-        for ((regex, match) in entries) {
+        val index = ensureLoaded(context)
+
+        // 1. Check multi-word / punctuated hero names first (longest-first semantics)
+        for ((regex, match) in index.multiWordEntries) {
             if (regex.containsMatchIn(normalized)) {
+                titleMatchCache.put(title, match)
+                return match
+            }
+        }
+
+        // 2. O(tokens) HashMap lookup for single-word hero names & aliases
+        for (token in normalized.split(' ')) {
+            val match = index.singleWordMap[token]
+            if (match != null) {
                 titleMatchCache.put(title, match)
                 return match
             }
@@ -150,23 +178,33 @@ object HeroIconRepository {
         return null
     }
 
+    private val NORMALIZE_SEPARATORS_REGEX = Regex("[_\\-/.,()\\[\\]]+")
+    private val COLLAPSE_SPACES_REGEX = Regex("\\s+")
+
     fun getCachedBitmap(heroName: String): ImageBitmap? = memoryCache.get(heroName)
 
     suspend fun loadHeroIcon(context: Context, match: HeroIconMatch): ImageBitmap? {
         memoryCache.get(match.heroName)?.let { return it }
 
         return withContext(Dispatchers.IO) {
-            val safeFileName = match.heroName.lowercase().replace(Regex("[^a-z0-9]"), "_") + ".png"
+            val baseName = match.heroName.lowercase().replace(Regex("[^a-z0-9]"), "_")
+            val webpFileName = "$baseName.webp"
+            val pngFileName = "$baseName.png"
 
-            // 1. Try bundled APK asset first (instant, zero network!)
+            // 1. Try bundled APK asset first (WebP preferred, PNG fallback)
             var bytes: ByteArray? = runCatching {
-                context.assets.open("hero_icons/$safeFileName").use { it.readBytes() }
+                context.assets.open("hero_icons/$webpFileName").use { it.readBytes() }
             }.getOrNull()
+            if (bytes == null || bytes.size <= 100) {
+                bytes = runCatching {
+                    context.assets.open("hero_icons/$pngFileName").use { it.readBytes() }
+                }.getOrNull()
+            }
 
             // 2. Fall back to local cache / network for any unbundled future heroes
             if (bytes == null || bytes.size <= 100) {
                 val cacheDir = File(context.cacheDir, "hero_icons").apply { mkdirs() }
-                val diskFile = File(cacheDir, safeFileName)
+                val diskFile = File(cacheDir, pngFileName)
                 bytes = if (diskFile.exists() && diskFile.length() > 100L) {
                     runCatching { diskFile.readBytes() }.getOrNull()
                 } else {

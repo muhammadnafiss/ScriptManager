@@ -65,12 +65,19 @@ class SkinInstallerEngine(
 
                 val backupScript = StringBuilder()
                 backupScript.appendLine("set -e")
+                val backupParents = LinkedHashSet<String>()
+                existingIndices.forEach { idx ->
+                    val entry = analyzed.files[idx]
+                    val dstBackup = File(backupDir, entry.relativePath).absolutePath
+                    backupParents.add(File(dstBackup).parent ?: backupDir.absolutePath)
+                }
+                backupParents.forEach { parent ->
+                    backupScript.appendLine("mkdir -p ${RootShell.quote(parent)}")
+                }
                 existingIndices.forEach { idx ->
                     val entry = analyzed.files[idx]
                     val srcTarget = "$targetBase/${entry.relativePath}"
                     val dstBackup = File(backupDir, entry.relativePath).absolutePath
-                    val dstParent = File(dstBackup).parent ?: backupDir.absolutePath
-                    backupScript.appendLine("mkdir -p ${RootShell.quote(dstParent)}")
                     backupScript.appendLine("cp -f ${RootShell.quote(srcTarget)} ${RootShell.quote(dstBackup)}")
                 }
                 // Make backup readable/deletable by app UID as well
@@ -78,6 +85,7 @@ class SkinInstallerEngine(
 
                 val backupRes = RootShell.exec(backupScript.toString(), settings.useGlobalMountNamespace)
                 if (!backupRes.isSuccess) {
+                    cleanupBackupDir(backupDir, settings.useGlobalMountNamespace)
                     throw IllegalStateException("Gagal membuat backup: ${backupRes.stderr.ifBlank { "Exit ${backupRes.exitCode}" }}")
                 }
             }
@@ -105,10 +113,16 @@ class SkinInstallerEngine(
 
             val installScript = StringBuilder()
             installScript.appendLine("set -e")
+            val installParents = LinkedHashSet<String>()
             analyzed.files.forEach { extractedFile ->
                 val dstPath = "$targetBase/${extractedFile.relativePath}"
-                val dstParent = dstPath.substringBeforeLast('/')
-                installScript.appendLine("mkdir -p ${RootShell.quote(dstParent)}")
+                installParents.add(dstPath.substringBeforeLast('/'))
+            }
+            installParents.forEach { parent ->
+                installScript.appendLine("mkdir -p ${RootShell.quote(parent)}")
+            }
+            analyzed.files.forEach { extractedFile ->
+                val dstPath = "$targetBase/${extractedFile.relativePath}"
                 installScript.appendLine(
                     "cp -f ${RootShell.quote(extractedFile.file.absolutePath)} ${RootShell.quote(dstPath)}"
                 )
@@ -117,8 +131,14 @@ class SkinInstallerEngine(
 
             val copyRes = RootShell.exec(installScript.toString(), settings.useGlobalMountNamespace)
             if (!copyRes.isSuccess) {
+                val rollbackNote = rollbackPartialInstall(
+                    targetBase = targetBase,
+                    backupDir = backupDir,
+                    entries = installedEntries,
+                    useGlobalMount = settings.useGlobalMountNamespace
+                )
                 throw IllegalStateException(
-                    "Gagal menyalin file ke MLBB: ${copyRes.stderr.ifBlank { "Exit ${copyRes.exitCode}" }}"
+                    "Gagal menyalin file ke MLBB: ${copyRes.stderr.ifBlank { "Exit ${copyRes.exitCode}" }}$rollbackNote"
                 )
             }
 
@@ -194,13 +214,25 @@ class SkinInstallerEngine(
             val script = StringBuilder()
             script.appendLine("set -e")
 
+            val restoreParents = LinkedHashSet<String>()
+            record.files.forEach { entry ->
+                if (entry.existedBefore && entry.backupRelativePath != null) {
+                    val backupFile = File(backupDir, entry.backupRelativePath)
+                    if (backupFile.exists()) {
+                        val targetFile = "$targetBase/${entry.relativePath}"
+                        restoreParents.add(targetFile.substringBeforeLast('/'))
+                    }
+                }
+            }
+            restoreParents.forEach { parent ->
+                script.appendLine("mkdir -p ${RootShell.quote(parent)}")
+            }
+
             record.files.forEach { entry ->
                 val targetFile = "$targetBase/${entry.relativePath}"
                 if (entry.existedBefore && entry.backupRelativePath != null) {
                     val backupFile = File(backupDir, entry.backupRelativePath)
                     if (backupFile.exists()) {
-                        val dstParent = targetFile.substringBeforeLast('/')
-                        script.appendLine("mkdir -p ${RootShell.quote(dstParent)}")
                         script.appendLine("cp -f ${RootShell.quote(backupFile.absolutePath)} ${RootShell.quote(targetFile)}")
                         script.appendLine("chmod 664 ${RootShell.quote(targetFile)} 2>/dev/null || true")
                     }
@@ -215,13 +247,66 @@ class SkinInstallerEngine(
             }
 
             // Clean up backup directory & history entry
-            if (backupDir.exists()) {
-                if (!backupDir.deleteRecursively()) {
-                    RootShell.exec("rm -rf ${RootShell.quote(backupDir.absolutePath)}", settings.useGlobalMountNamespace)
-                }
-            }
+            cleanupBackupDir(backupDir, settings.useGlobalMountNamespace)
             repository.removeHistoryRecord(record.id)
             Unit
+        }
+    }
+
+    /**
+     * Best-effort rollback when a batch install fails midway through copying files.
+     * Restores backed-up originals and deletes any newly added files.
+     */
+    private suspend fun rollbackPartialInstall(
+        targetBase: String,
+        backupDir: File,
+        entries: List<InstalledFileEntry>,
+        useGlobalMount: Boolean
+    ): String {
+        val rollbackScript = StringBuilder()
+        val restoreParents = LinkedHashSet<String>()
+        entries.forEach { entry ->
+            if (entry.existedBefore && entry.backupRelativePath != null) {
+                val backupFile = File(backupDir, entry.backupRelativePath)
+                if (backupFile.exists()) {
+                    restoreParents.add("$targetBase/${entry.relativePath}".substringBeforeLast('/'))
+                }
+            }
+        }
+        restoreParents.forEach { parent ->
+            rollbackScript.appendLine("mkdir -p ${RootShell.quote(parent)} 2>/dev/null || true")
+        }
+        entries.forEach { entry ->
+            val targetFile = "$targetBase/${entry.relativePath}"
+            if (entry.existedBefore && entry.backupRelativePath != null) {
+                val backupFile = File(backupDir, entry.backupRelativePath)
+                if (backupFile.exists()) {
+                    rollbackScript.appendLine("cp -f ${RootShell.quote(backupFile.absolutePath)} ${RootShell.quote(targetFile)} 2>/dev/null || true")
+                    rollbackScript.appendLine("chmod 664 ${RootShell.quote(targetFile)} 2>/dev/null || true")
+                }
+            } else if (!entry.existedBefore) {
+                rollbackScript.appendLine("rm -f ${RootShell.quote(targetFile)} 2>/dev/null || true")
+            }
+        }
+
+        val hasCommands = rollbackScript.isNotEmpty()
+        val rollbackRes = if (hasCommands) {
+            RootShell.exec(rollbackScript.toString(), useGlobalMount)
+        } else {
+            null
+        }
+        cleanupBackupDir(backupDir, useGlobalMount)
+
+        return when {
+            rollbackRes == null -> ""
+            rollbackRes.isSuccess -> " (rollback otomatis selesai)"
+            else -> " (rollback otomatis sebagian gagal)"
+        }
+    }
+
+    private suspend fun cleanupBackupDir(backupDir: File, useGlobalMount: Boolean) {
+        if (backupDir.exists() && !backupDir.deleteRecursively()) {
+            RootShell.exec("rm -rf ${RootShell.quote(backupDir.absolutePath)}", useGlobalMount)
         }
     }
 
