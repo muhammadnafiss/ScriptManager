@@ -61,6 +61,9 @@ data class SFileUiState(
     val detailError: String? = null,
     // WebView download modal
     val downloadWebViewItem: SFileItem? = null,
+    // Bookmarks / Favorites
+    val bookmarkedIds: Set<String> = emptySet(),
+    val favoritesOnly: Boolean = false,
     // Precomputed off main thread (Dispatchers.Default)
     val displayedItems: List<SFileItem> = emptyList(),
     // Downloaded scripts
@@ -94,10 +97,17 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val sources = repository.loadSources()
             val loadedCaches = repository.loadAllSourceCaches(sources)
+            val savedBookmarks = repository.loadBookmarks()
             cachesBySource.clear()
             cachesBySource.putAll(loadedCaches)
 
-            _uiState.update { it.copy(sources = sources, selectedSourceFilter = SFileRepository.ALL_SOURCES_ID) }
+            _uiState.update {
+                it.copy(
+                    sources = sources,
+                    selectedSourceFilter = SFileRepository.ALL_SOURCES_ID,
+                    bookmarkedIds = savedBookmarks
+                )
+            }
             rebuildMergedState()
             refreshDownloads()
 
@@ -210,7 +220,9 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
                     selectedSourceFilter = snapshot.selectedSourceFilter,
                     selectedTag = snapshot.selectedTag,
                     searchQuery = snapshot.searchQuery,
-                    sortOption = snapshot.sortOption
+                    sortOption = snapshot.sortOption,
+                    bookmarkedIds = snapshot.bookmarkedIds,
+                    favoritesOnly = snapshot.favoritesOnly
                 )
             }
             _uiState.update { it.copy(displayedItems = computed) }
@@ -225,12 +237,19 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
         selectedSourceFilter: String,
         selectedTag: String?,
         searchQuery: String,
-        sortOption: SortOption
+        sortOption: SortOption,
+        bookmarkedIds: Set<String>,
+        favoritesOnly: Boolean
     ): List<SFileItem> {
-        val sourceScoped = if (selectedSourceFilter == SFileRepository.ALL_SOURCES_ID) {
-            mergedItems
+        val baseItems = if (favoritesOnly) {
+            mergedItems.filter { "${it.sourceId}:${it.id}" in bookmarkedIds }
         } else {
-            mergedItems.filter { it.sourceId == selectedSourceFilter }
+            mergedItems
+        }
+        val sourceScoped = if (selectedSourceFilter == SFileRepository.ALL_SOURCES_ID) {
+            baseItems
+        } else {
+            baseItems.filter { it.sourceId == selectedSourceFilter }
         }
 
         val queryTokens = buildList {
@@ -305,6 +324,37 @@ class SFileViewModel(application: Application) : AndroidViewModel(application) {
             current.copy(selectedTag = if (current.selectedTag == tag) null else tag)
         }
         scheduleRecomputeDisplayed(debounceMs = 0L, triggerDateEnrich = true)
+    }
+
+    fun toggleFavoritesOnly() {
+        _uiState.update { current ->
+            current.copy(favoritesOnly = !current.favoritesOnly)
+        }
+        scheduleRecomputeDisplayed(debounceMs = 0L, triggerDateEnrich = true)
+    }
+
+    fun toggleBookmark(item: SFileItem) {
+        val key = "${item.sourceId}:${item.id}"
+        val updated = _uiState.value.bookmarkedIds.toMutableSet()
+        val added = if (key in updated) {
+            updated.remove(key)
+            false
+        } else {
+            updated.add(key)
+            true
+        }
+        _uiState.update {
+            it.copy(
+                bookmarkedIds = updated,
+                statusBanner = if (added) "Ditambahkan ke Favorit: ${item.title}" else "Dihapus dari Favorit"
+            )
+        }
+        viewModelScope.launch {
+            repository.saveBookmarks(updated)
+        }
+        if (_uiState.value.favoritesOnly) {
+            scheduleRecomputeDisplayed(debounceMs = 0L, triggerDateEnrich = false)
+        }
     }
 
     fun enrichVisibleDatesNow() {

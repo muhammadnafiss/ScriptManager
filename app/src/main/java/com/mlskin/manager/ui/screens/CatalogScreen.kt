@@ -30,6 +30,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -315,6 +317,8 @@ fun CatalogScreen(
                         state = state,
                         onSearchChange = viewModel::onSearchQueryChange,
                         onTagSelect = viewModel::onQuickTagSelect,
+                        onToggleFavoritesOnly = viewModel::toggleFavoritesOnly,
+                        onToggleBookmark = viewModel::toggleBookmark,
                         onSourceFilterSelect = viewModel::selectSourceFilter,
                         onSortSelect = viewModel::selectSortOption,
                         onFullSync = viewModel::startFullSync,
@@ -452,6 +456,8 @@ private fun BrowseTab(
     state: SFileUiState,
     onSearchChange: (String) -> Unit,
     onTagSelect: (String?) -> Unit,
+    onToggleFavoritesOnly: () -> Unit,
+    onToggleBookmark: (SFileItem) -> Unit,
     onSourceFilterSelect: (String) -> Unit,
     onSortSelect: (SortOption) -> Unit,
     onFullSync: () -> Unit,
@@ -636,6 +642,13 @@ private fun BrowseTab(
                     )
                 }
 
+                val favLabel = if (state.bookmarkedIds.isNotEmpty()) "★ Favorit (${state.bookmarkedIds.size})" else "★ Favorit"
+                SlimPill(
+                    label = favLabel,
+                    selected = state.favoritesOnly,
+                    accent = GoldPrimary,
+                    onClick = onToggleFavoritesOnly
+                )
                 QUICK_TAGS.forEach { tag ->
                     SlimPill(
                         label = tag,
@@ -800,9 +813,12 @@ private fun BrowseTab(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(items = displayed, key = { "${it.sourceId}_${it.id}" }) { item ->
+                        val isBookmarked = "${item.sourceId}:${item.id}" in state.bookmarkedIds
                         FileItemCard(
                             item = item,
                             showSourceBadge = state.sources.size > 1 || state.isAllSourcesMode,
+                            isBookmarked = isBookmarked,
+                            onToggleBookmark = { onToggleBookmark(item) },
                             onClick = { onItemClick(item) },
                             onDownloadClick = { onDirectDownload(item) }
                         )
@@ -909,6 +925,8 @@ private fun HeroAvatar(
 private fun FileItemCard(
     item: SFileItem,
     showSourceBadge: Boolean,
+    isBookmarked: Boolean,
+    onToggleBookmark: () -> Unit,
     onClick: () -> Unit,
     onDownloadClick: () -> Unit
 ) {
@@ -1007,6 +1025,18 @@ private fun FileItemCard(
                         )
                     }
                 }
+            }
+
+            IconButton(
+                onClick = onToggleBookmark,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                    contentDescription = if (isBookmarked) "Hapus dari Favorit" else "Simpan ke Favorit",
+                    tint = if (isBookmarked) GoldPrimary else TextSecondary,
+                    modifier = Modifier.size(19.dp)
+                )
             }
 
             Box(

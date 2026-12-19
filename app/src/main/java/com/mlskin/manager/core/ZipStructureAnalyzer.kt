@@ -43,6 +43,60 @@ object ZipStructureAnalyzer {
     private val IGNORED_NAMES = setOf("__macosx", ".ds_store", "thumbs.db")
 
     /**
+     * Quickly reads normalized relative MLBB asset paths from a ZIP stream
+     * without extracting any file contents to disk (used for conflict detection).
+     */
+    fun listRelativePathsFromZip(inputStream: InputStream): Set<String> {
+        val rawPaths = mutableListOf<String>()
+        ZipInputStream(BufferedInputStream(inputStream)).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val normalized = entry.name.replace('\\', '/').trimStart('/')
+                if (!entry.isDirectory && normalized.isNotEmpty() && !isIgnoredPath(normalized)) {
+                    rawPaths.add(normalized)
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+        if (rawPaths.isEmpty()) return emptySet()
+
+        // 1. Prefer content inside a folder literally named "assets"
+        val assetsPrefix = rawPaths.firstNotNullOfOrNull { path ->
+            val segments = path.split('/')
+            val idx = segments.indexOfFirst { it.equals("assets", ignoreCase = true) }
+            if (idx >= 0 && idx < segments.lastIndex) {
+                segments.subList(0, idx + 1).joinToString("/") + "/"
+            } else null
+        }
+        if (assetsPrefix != null) {
+            return rawPaths
+                .filter { it.startsWith(assetsPrefix, ignoreCase = true) }
+                .map { it.substring(assetsPrefix.length).lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
+
+        // 2. Otherwise strip wrapper prefix before the first known MLBB asset folder
+        val mlbbPrefix = rawPaths.firstNotNullOfOrNull { path ->
+            val segments = path.split('/')
+            val idx = segments.indexOfFirst { it.lowercase() in KNOWN_MLBB_ASSET_FOLDERS }
+            if (idx > 0 && idx < segments.lastIndex) {
+                segments.subList(0, idx).joinToString("/") + "/"
+            } else null
+        }
+        return if (mlbbPrefix != null) {
+            rawPaths
+                .filter { it.startsWith(mlbbPrefix, ignoreCase = true) }
+                .map { it.substring(mlbbPrefix.length).lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        } else {
+            rawPaths.map { it.lowercase() }.toSet()
+        }
+    }
+
+    /**
      * Extracts a ZIP stream into [destDir] safely (protects against Zip-Slip)
      * and skips macOS/Windows junk files.
      */

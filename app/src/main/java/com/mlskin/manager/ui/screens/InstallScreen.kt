@@ -473,6 +473,15 @@ private fun QueueItemCard(
                         color = GoldPrimary
                     )
                 }
+                if (item.conflictingSkins.isNotEmpty() && item.status != QueueItemStatus.SUCCESS) {
+                    Text(
+                        text = "Konflik file dengan: ${item.conflictingSkins.joinToString(", ")}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GoldPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
                     text = item.message ?: when (item.status) {
                         QueueItemStatus.PENDING -> "Siap dipasang"

@@ -10,6 +10,7 @@ import com.mlskin.manager.core.RootShell
 import com.mlskin.manager.core.SkinInstallerEngine
 import com.mlskin.manager.core.UpdateCheckResult
 import com.mlskin.manager.core.UpdateChecker
+import com.mlskin.manager.core.ZipStructureAnalyzer
 import com.mlskin.manager.data.AppSettings
 import com.mlskin.manager.data.AppUpdateInfo
 import com.mlskin.manager.data.InstalledSkinRecord
@@ -17,12 +18,14 @@ import com.mlskin.manager.data.QueueItem
 import com.mlskin.manager.data.QueueItemStatus
 import com.mlskin.manager.data.RootCheckResult
 import com.mlskin.manager.data.StorageRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -234,6 +237,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _uiState.update { it.copy(queue = it.queue + newItems) }
+        checkConflictsForItems(newItems)
     }
 
     fun addLocalZipFile(filePath: String, displayName: String) {
@@ -257,6 +261,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 queue = it.queue + item,
                 snackbarMessage = "$displayName ditambahkan ke antrean pasang!"
             )
+        }
+        checkConflictsForItems(listOf(item))
+    }
+
+    private fun checkConflictsForItems(items: List<QueueItem>) {
+        val activeHistory = _uiState.value.history
+        if (activeHistory.isEmpty() || items.isEmpty()) return
+
+        viewModelScope.launch {
+            val resolver = getApplication<Application>().contentResolver
+            val historyIndex = activeHistory.map { record ->
+                record.displayName to record.files.map { it.relativePath.lowercase() }.toHashSet()
+            }
+
+            for (item in items) {
+                val conflicts = withContext(Dispatchers.IO) {
+                    runCatching {
+                        resolver.openInputStream(item.uri)?.use { stream ->
+                            val zipPaths = ZipStructureAnalyzer.listRelativePathsFromZip(stream)
+                            if (zipPaths.isEmpty()) return@use emptyList()
+                            historyIndex.mapNotNull { (skinName, existingPaths) ->
+                                val overlap = zipPaths.count { it in existingPaths }
+                                if (overlap > 0) "$skinName ($overlap file)" else null
+                            }
+                        }.orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+                if (conflicts.isNotEmpty()) {
+                    updateQueueItem(item.id) { current ->
+                        current.copy(conflictingSkins = conflicts)
+                    }
+                }
+            }
         }
     }
 

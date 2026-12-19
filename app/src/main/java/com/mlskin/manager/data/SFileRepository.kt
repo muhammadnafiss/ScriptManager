@@ -71,6 +71,22 @@ class SFileRepository(private val context: Context) {
     private val sourcesFile: File
         get() = File(cacheDir, "sources.json")
 
+    private val bookmarksFile: File
+        get() = File(cacheDir, "bookmarks.json")
+
+    suspend fun loadBookmarks(): Set<String> = withContext(Dispatchers.IO) {
+        if (!bookmarksFile.exists()) return@withContext emptySet()
+        runCatching {
+            json.decodeFromString<Set<String>>(bookmarksFile.readText())
+        }.getOrDefault(emptySet())
+    }
+
+    suspend fun saveBookmarks(ids: Set<String>) = withContext(Dispatchers.IO) {
+        runCatching {
+            bookmarksFile.writeText(json.encodeToString(ids))
+        }
+    }
+
     private fun sourceCacheFile(sourceId: String): File =
         File(cacheDir, "cache_${sourceId.replace(Regex("[^A-Za-z0-9_-]"), "_")}.json")
 
@@ -108,9 +124,15 @@ class SFileRepository(private val context: Context) {
             if (local != null && local.items.isNotEmpty()) return@withContext local
         }
 
-        // Seed instantaneously from bundled APK preloaded catalog if available
+        // Seed instantaneously from bundled APK preloaded catalog (gzipped preferred, plain JSON fallback)
         val safeId = sourceId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val preloaded = runCatching {
+            GZIPInputStream(context.assets.open("preloaded_catalog/cache_$safeId.json.gz"))
+                .bufferedReader()
+                .use { reader ->
+                    json.decodeFromString<SFileSourceCache>(reader.readText().trimStart('\uFEFF'))
+                }
+        }.getOrNull() ?: runCatching {
             context.assets.open("preloaded_catalog/cache_$safeId.json").bufferedReader().use { reader ->
                 json.decodeFromString<SFileSourceCache>(reader.readText().trimStart('\uFEFF'))
             }

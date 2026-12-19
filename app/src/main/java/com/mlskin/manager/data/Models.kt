@@ -75,7 +75,8 @@ data class QueueItem(
     val status: QueueItemStatus = QueueItemStatus.PENDING,
     val detectedStructure: String? = null,
     val fileCount: Int = 0,
-    val message: String? = null
+    val message: String? = null,
+    val conflictingSkins: List<String> = emptyList()
 )
 
 data class RootCheckResult(
