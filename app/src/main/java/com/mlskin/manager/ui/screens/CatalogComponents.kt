@@ -295,7 +295,7 @@ internal fun formatCatalogBytes(bytes: Long): String {
     }
 }
 
-internal fun formatDate(millis: Long): String {
+internal fun formatCatalogDate(millis: Long): String {
     if (millis <= 0L) return "-"
     return SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("id", "ID")).format(Date(millis))
 }

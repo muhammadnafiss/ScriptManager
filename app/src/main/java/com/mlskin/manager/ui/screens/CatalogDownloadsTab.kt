@@ -354,7 +354,7 @@ internal fun DownloadsTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${formatCatalogBytes(script.sizeBytes)} • ${formatDate(script.lastModified)}",
+                                text = "${formatCatalogBytes(script.sizeBytes)} • ${formatCatalogDate(script.lastModified)}",
                                 color = TextSecondary,
                                 fontSize = 11.sp
                             )
