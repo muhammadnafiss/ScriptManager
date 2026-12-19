@@ -129,7 +129,9 @@ private fun ScriptManagerApp(
                     2 -> HistoryScreen(
                         uiState = uiState,
                         onRestoreSkin = installerViewModel::restoreSkin,
-                        onRestoreAll = installerViewModel::restoreAllSkins
+                        onRestoreAll = installerViewModel::restoreAllSkins,
+                        onDeleteBackup = installerViewModel::deleteSkinBackup,
+                        onDeleteAllBackups = installerViewModel::deleteAllBackups
                     )
                     3 -> SettingsScreen(
                         uiState = uiState,

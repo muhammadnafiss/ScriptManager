@@ -62,6 +62,12 @@ class StorageRepository(private val context: Context) {
         return updated
     }
 
+    suspend fun updateHistoryRecord(updatedRecord: InstalledSkinRecord): List<InstalledSkinRecord> {
+        val updated = loadHistory().map { if (it.id == updatedRecord.id) updatedRecord else it }
+        saveHistory(updated)
+        return updated
+    }
+
     fun getBackupDirForSkin(skinId: String): File {
         return File(backupsRootDir, skinId)
     }

@@ -319,6 +319,53 @@ class SkinInstallerEngine(
     }
 
     /**
+     * Deletes only the saved backup/restore files for [record] without restoring MLBB files.
+     * Keeps the installed skin active and updates its record so storage is freed.
+     */
+    suspend fun deleteBackupOnly(
+        record: InstalledSkinRecord,
+        settings: AppSettings
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val backupDir = repository.getBackupDirForSkin(record.id)
+            cleanupBackupDir(backupDir, settings)
+            val updated = record.copy(
+                hasBackup = false,
+                files = record.files.map { it.copy(backupRelativePath = null) }
+            )
+            repository.updateHistoryRecord(updated)
+            Unit
+        }
+    }
+
+    /**
+     * Deletes all saved backup/restore files across all installed skins without restoring.
+     */
+    suspend fun deleteAllBackupsOnly(
+        settings: AppSettings
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val history = repository.loadHistory()
+            var clearedCount = 0
+            val updatedList = history.map { record ->
+                val backupDir = repository.getBackupDirForSkin(record.id)
+                if (record.hasBackup || backupDir.exists()) {
+                    cleanupBackupDir(backupDir, settings)
+                    clearedCount++
+                    record.copy(
+                        hasBackup = false,
+                        files = record.files.map { it.copy(backupRelativePath = null) }
+                    )
+                } else {
+                    record
+                }
+            }
+            repository.saveHistory(updatedList)
+            clearedCount
+        }
+    }
+
+    /**
      * Restores all installed skins in LIFO order (newest first) so original files
      * from the oldest overlapping backup are restored last.
      */

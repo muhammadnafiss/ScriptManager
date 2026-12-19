@@ -429,6 +429,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteSkinBackup(record: InstalledSkinRecord) {
+        if (_uiState.value.isRestoring || _uiState.value.isInstalling) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isRestoring = true,
+                    restoreProgressText = "Menghapus file backup ${record.displayName}..."
+                )
+            }
+            val result = engine.deleteBackupOnly(record, _uiState.value.settings)
+            val updatedHistory = repository.loadHistory()
+            val backupSize = repository.calculateBackupSizeBytes()
+            _uiState.update {
+                it.copy(
+                    isRestoring = false,
+                    restoreProgressText = null,
+                    history = updatedHistory,
+                    backupSizeBytes = backupSize,
+                    snackbarMessage = if (result.isSuccess) {
+                        "File backup ${record.displayName} dihapus. Skin tetap terpasang."
+                    } else {
+                        "Gagal menghapus backup: ${result.exceptionOrNull()?.message}"
+                    }
+                )
+            }
+        }
+    }
+
+    fun deleteAllBackups() {
+        if (_uiState.value.isRestoring || _uiState.value.isInstalling) return
+        if (_uiState.value.history.none { it.hasBackup } && _uiState.value.backupSizeBytes <= 0L) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isRestoring = true,
+                    restoreProgressText = "Menghapus semua file backup..."
+                )
+            }
+            val result = engine.deleteAllBackupsOnly(_uiState.value.settings)
+            val updatedHistory = repository.loadHistory()
+            val backupSize = repository.calculateBackupSizeBytes()
+            _uiState.update {
+                it.copy(
+                    isRestoring = false,
+                    restoreProgressText = null,
+                    history = updatedHistory,
+                    backupSizeBytes = backupSize,
+                    snackbarMessage = if (result.isSuccess) {
+                        "Semua (${result.getOrDefault(0)}) file backup dihapus. Skin tetap terpasang."
+                    } else {
+                        "Gagal menghapus backup: ${result.exceptionOrNull()?.message}"
+                    }
+                )
+            }
+        }
+    }
+
     fun restoreAllSkins() {
         if (_uiState.value.isRestoring || _uiState.value.isInstalling) return
         if (_uiState.value.history.isEmpty()) return

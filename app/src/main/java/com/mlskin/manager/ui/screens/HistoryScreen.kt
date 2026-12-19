@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
@@ -29,6 +30,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -62,10 +64,43 @@ import java.util.Locale
 fun HistoryScreen(
     uiState: MainUiState,
     onRestoreSkin: (InstalledSkinRecord) -> Unit,
-    onRestoreAll: () -> Unit
+    onRestoreAll: () -> Unit,
+    onDeleteBackup: (InstalledSkinRecord) -> Unit,
+    onDeleteAllBackups: () -> Unit
 ) {
     var skinToRestore by remember { mutableStateOf<InstalledSkinRecord?>(null) }
     var showRestoreAllDialog by remember { mutableStateOf(false) }
+    var skinToDeleteBackup by remember { mutableStateOf<InstalledSkinRecord?>(null) }
+    var showDeleteAllBackupsDialog by remember { mutableStateOf(false) }
+
+    val hasAnyBackup = uiState.history.any { it.hasBackup } || uiState.backupSizeBytes > 0L
+
+    if (skinToDeleteBackup != null) {
+        val target = skinToDeleteBackup!!
+        GlassConfirmDialog(
+            title = "Hapus File Backup?",
+            message = "File cadangan restore untuk \"${target.displayName}\" akan dihapus permanen untuk menghemat ruang. Skin tetap terpasang, tetapi tidak bisa di-restore ke file asli dari aplikasi ini.",
+            confirmText = "Hapus Backup",
+            onDismiss = { skinToDeleteBackup = null },
+            onConfirm = {
+                skinToDeleteBackup = null
+                onDeleteBackup(target)
+            }
+        )
+    }
+
+    if (showDeleteAllBackupsDialog) {
+        GlassConfirmDialog(
+            title = "Hapus Semua File Backup?",
+            message = "Semua file backup (${formatBytes(uiState.backupSizeBytes)}) akan dihapus permanen. Semua skin tetap terpasang, tetapi file asli tidak bisa di-restore lagi dari aplikasi ini.",
+            confirmText = "Hapus Semua",
+            onDismiss = { showDeleteAllBackupsDialog = false },
+            onConfirm = {
+                showDeleteAllBackupsDialog = false
+                onDeleteAllBackups()
+            }
+        )
+    }
 
     if (skinToRestore != null) {
         val target = skinToRestore!!
@@ -119,19 +154,33 @@ fun HistoryScreen(
                 }
 
                 if (uiState.history.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = { showRestoreAllDialog = true },
-                        enabled = !uiState.isRestoring && !uiState.isInstalling,
-                        border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.6f))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Restore,
-                            contentDescription = null,
-                            tint = CrimsonError,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Restore Semua", color = CrimsonError)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (hasAnyBackup) {
+                            IconButton(
+                                onClick = { showDeleteAllBackupsDialog = true },
+                                enabled = !uiState.isRestoring && !uiState.isInstalling
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteForever,
+                                    contentDescription = "Hapus Semua Backup",
+                                    tint = GoldPrimary
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { showRestoreAllDialog = true },
+                            enabled = !uiState.isRestoring && !uiState.isInstalling,
+                            border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.6f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Restore,
+                                contentDescription = null,
+                                tint = CrimsonError,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Restore Semua", color = CrimsonError)
+                        }
                     }
                 }
             }
@@ -202,7 +251,8 @@ fun HistoryScreen(
                 InstalledSkinCard(
                     record = record,
                     enabled = !uiState.isRestoring && !uiState.isInstalling,
-                    onRestoreClick = { skinToRestore = record }
+                    onRestoreClick = { skinToRestore = record },
+                    onDeleteBackupClick = { skinToDeleteBackup = record }
                 )
             }
         }
@@ -213,7 +263,8 @@ fun HistoryScreen(
 private fun InstalledSkinCard(
     record: InstalledSkinRecord,
     enabled: Boolean,
-    onRestoreClick: () -> Unit
+    onRestoreClick: () -> Unit,
+    onDeleteBackupClick: () -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -283,20 +334,40 @@ private fun InstalledSkinCard(
                     }
                 }
 
-                OutlinedButton(
-                    onClick = onRestoreClick,
-                    enabled = enabled,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.5f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.RestoreFromTrash,
-                        contentDescription = null,
-                        tint = CrimsonError,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Restore", style = MaterialTheme.typography.labelMedium, color = CrimsonError)
+                    if (record.hasBackup) {
+                        IconButton(
+                            onClick = onDeleteBackupClick,
+                            enabled = enabled,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteForever,
+                                contentDescription = "Hapus file backup",
+                                tint = GoldPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onRestoreClick,
+                        enabled = enabled,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.5f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RestoreFromTrash,
+                            contentDescription = null,
+                            tint = CrimsonError,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Restore", style = MaterialTheme.typography.labelMedium, color = CrimsonError)
+                    }
                 }
             }
 
