@@ -3,6 +3,7 @@ package com.mlskin.manager.core
 import android.content.Context
 import android.net.Uri
 import com.mlskin.manager.data.AppSettings
+import com.mlskin.manager.data.ExecutionBackend
 import com.mlskin.manager.data.InstalledFileEntry
 import com.mlskin.manager.data.InstalledSkinRecord
 import com.mlskin.manager.data.QueueItemStatus
@@ -16,6 +17,13 @@ class SkinInstallerEngine(
     private val context: Context,
     private val repository: StorageRepository
 ) {
+
+    private suspend fun execPrivileged(script: String, settings: AppSettings): ShellResult {
+        return when (settings.executionBackend) {
+            ExecutionBackend.SHIZUKU -> ShizukuBackend.exec(context, script)
+            ExecutionBackend.ROOT -> RootShell.exec(script, settings.useGlobalMountNamespace)
+        }
+    }
 
     suspend fun installZip(
         uri: Uri,
@@ -49,7 +57,7 @@ class SkinInstallerEngine(
             val existingIndices = checkExistingFiles(
                 targetBase = targetBase,
                 files = analyzed.files,
-                useGlobalMount = settings.useGlobalMountNamespace
+                settings = settings
             )
 
             val installedEntries = mutableListOf<InstalledFileEntry>()
@@ -83,9 +91,9 @@ class SkinInstallerEngine(
                 // Make backup readable/deletable by app UID as well
                 backupScript.appendLine("chmod -R a+rwX ${RootShell.quote(backupDir.absolutePath)}")
 
-                val backupRes = RootShell.exec(backupScript.toString(), settings.useGlobalMountNamespace)
+                val backupRes = execPrivileged(backupScript.toString(), settings)
                 if (!backupRes.isSuccess) {
-                    cleanupBackupDir(backupDir, settings.useGlobalMountNamespace)
+                    cleanupBackupDir(backupDir, settings)
                     throw IllegalStateException("Gagal membuat backup: ${backupRes.stderr.ifBlank { "Exit ${backupRes.exitCode}" }}")
                 }
             }
@@ -129,13 +137,13 @@ class SkinInstallerEngine(
                 installScript.appendLine("chmod 664 ${RootShell.quote(dstPath)} 2>/dev/null || true")
             }
 
-            val copyRes = RootShell.exec(installScript.toString(), settings.useGlobalMountNamespace)
+            val copyRes = execPrivileged(installScript.toString(), settings)
             if (!copyRes.isSuccess) {
                 val rollbackNote = rollbackPartialInstall(
                     targetBase = targetBase,
                     backupDir = backupDir,
                     entries = installedEntries,
-                    useGlobalMount = settings.useGlobalMountNamespace
+                    settings = settings
                 )
                 throw IllegalStateException(
                     "Gagal menyalin file ke MLBB: ${copyRes.stderr.ifBlank { "Exit ${copyRes.exitCode}" }}$rollbackNote"
@@ -184,7 +192,7 @@ class SkinInstallerEngine(
     private suspend fun checkExistingFiles(
         targetBase: String,
         files: List<ExtractedFile>,
-        useGlobalMount: Boolean
+        settings: AppSettings
     ): Set<Int> {
         if (files.isEmpty()) return emptySet()
         val script = StringBuilder()
@@ -192,7 +200,7 @@ class SkinInstallerEngine(
             val targetFile = "$targetBase/${file.relativePath}"
             script.appendLine("if [ -f ${RootShell.quote(targetFile)} ]; then echo $idx; fi")
         }
-        val res = RootShell.exec(script.toString(), useGlobalMount)
+        val res = execPrivileged(script.toString(), settings)
         if (!res.isSuccess && res.stdout.isBlank()) return emptySet()
 
         return res.stdout
@@ -241,13 +249,13 @@ class SkinInstallerEngine(
                 }
             }
 
-            val res = RootShell.exec(script.toString(), settings.useGlobalMountNamespace)
+            val res = execPrivileged(script.toString(), settings)
             if (!res.isSuccess) {
                 throw IllegalStateException("Gagal restore: ${res.stderr.ifBlank { "Exit ${res.exitCode}" }}")
             }
 
             // Clean up backup directory & history entry
-            cleanupBackupDir(backupDir, settings.useGlobalMountNamespace)
+            cleanupBackupDir(backupDir, settings)
             repository.removeHistoryRecord(record.id)
             Unit
         }
@@ -261,7 +269,7 @@ class SkinInstallerEngine(
         targetBase: String,
         backupDir: File,
         entries: List<InstalledFileEntry>,
-        useGlobalMount: Boolean
+        settings: AppSettings
     ): String {
         val rollbackScript = StringBuilder()
         val restoreParents = LinkedHashSet<String>()
@@ -291,11 +299,11 @@ class SkinInstallerEngine(
 
         val hasCommands = rollbackScript.isNotEmpty()
         val rollbackRes = if (hasCommands) {
-            RootShell.exec(rollbackScript.toString(), useGlobalMount)
+            execPrivileged(rollbackScript.toString(), settings)
         } else {
             null
         }
-        cleanupBackupDir(backupDir, useGlobalMount)
+        cleanupBackupDir(backupDir, settings)
 
         return when {
             rollbackRes == null -> ""
@@ -304,9 +312,9 @@ class SkinInstallerEngine(
         }
     }
 
-    private suspend fun cleanupBackupDir(backupDir: File, useGlobalMount: Boolean) {
+    private suspend fun cleanupBackupDir(backupDir: File, settings: AppSettings) {
         if (backupDir.exists() && !backupDir.deleteRecursively()) {
-            RootShell.exec("rm -rf ${RootShell.quote(backupDir.absolutePath)}", useGlobalMount)
+            execPrivileged("rm -rf ${RootShell.quote(backupDir.absolutePath)}", settings)
         }
     }
 

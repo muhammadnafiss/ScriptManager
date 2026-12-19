@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.mlskin.manager.BuildConfig
 import com.mlskin.manager.data.AppSettings
+import com.mlskin.manager.data.ExecutionBackend
 import com.mlskin.manager.ui.MainUiState
 import com.mlskin.manager.ui.theme.GoldPrimary
 import com.mlskin.manager.ui.theme.OutlineSubtle
@@ -65,6 +66,7 @@ import com.mlskin.manager.ui.theme.TextSecondary
 fun SettingsScreen(
     uiState: MainUiState,
     onUpdateTargetPath: (String) -> Unit,
+    onSelectExecutionBackend: (ExecutionBackend) -> Unit,
     onToggleAutoBackup: (Boolean) -> Unit,
     onToggleGlobalMount: (Boolean) -> Unit,
     onToggleMirrorDownloads: (Boolean) -> Unit,
@@ -177,6 +179,40 @@ fun SettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Mode Eksekusi (Root / Shizuku)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Pilih Root (su) untuk perangkat root, atau Shizuku untuk akses Android/data tanpa root.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ExecutionBackend.entries.forEach { backend ->
+                            FilterChip(
+                                selected = uiState.settings.executionBackend == backend,
+                                onClick = { onSelectExecutionBackend(backend) },
+                                label = { Text(backend.label, style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = OutlineSubtle)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

@@ -134,6 +134,7 @@ private fun ScriptManagerApp(
                     3 -> SettingsScreen(
                         uiState = uiState,
                         onUpdateTargetPath = installerViewModel::updateTargetPath,
+                        onSelectExecutionBackend = installerViewModel::selectExecutionBackend,
                         onToggleAutoBackup = installerViewModel::toggleAutoBackup,
                         onToggleGlobalMount = installerViewModel::toggleGlobalMountNamespace,
                         onToggleMirrorDownloads = installerViewModel::toggleMirrorDownloads,

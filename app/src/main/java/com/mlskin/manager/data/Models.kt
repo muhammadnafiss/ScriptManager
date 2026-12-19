@@ -5,13 +5,20 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class ExecutionBackend(val label: String) {
+    ROOT("Root (su)"),
+    SHIZUKU("Shizuku (Non-Root)")
+}
+
+@Serializable
 data class AppSettings(
     val targetAssetsPath: String = DEFAULT_MLBB_ASSETS_PATH,
     val autoBackup: Boolean = true,
     val useGlobalMountNamespace: Boolean = true,
     val mirrorDownloadsToPublic: Boolean = false,
     val autoQueueAfterDownload: Boolean = false,
-    val silentRootUpdateInstall: Boolean = true
+    val silentRootUpdateInstall: Boolean = true,
+    val executionBackend: ExecutionBackend = ExecutionBackend.ROOT
 ) {
     fun resolveMlbbPackageName(): String {
         val marker = "/Android/data/"

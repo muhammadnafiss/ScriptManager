@@ -7,12 +7,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mlskin.manager.BuildConfig
 import com.mlskin.manager.core.RootShell
+import com.mlskin.manager.core.ShizukuBackend
 import com.mlskin.manager.core.SkinInstallerEngine
 import com.mlskin.manager.core.UpdateCheckResult
 import com.mlskin.manager.core.UpdateChecker
 import com.mlskin.manager.core.ZipStructureAnalyzer
 import com.mlskin.manager.data.AppSettings
 import com.mlskin.manager.data.AppUpdateInfo
+import com.mlskin.manager.data.ExecutionBackend
 import com.mlskin.manager.data.InstalledSkinRecord
 import com.mlskin.manager.data.QueueItem
 import com.mlskin.manager.data.QueueItemStatus
@@ -209,16 +211,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.update { it.copy(isCheckingRoot = true) }
             val currentSettings = _uiState.value.settings
-            val result = RootShell.checkRootAndTarget(
-                targetPath = currentSettings.targetAssetsPath,
-                useGlobalMountNamespace = currentSettings.useGlobalMountNamespace
-            )
+            val result = when (currentSettings.executionBackend) {
+                ExecutionBackend.SHIZUKU -> ShizukuBackend.checkShizukuAndTarget(
+                    context = getApplication<Application>().applicationContext,
+                    targetPath = currentSettings.targetAssetsPath
+                )
+                ExecutionBackend.ROOT -> RootShell.checkRootAndTarget(
+                    targetPath = currentSettings.targetAssetsPath,
+                    useGlobalMountNamespace = currentSettings.useGlobalMountNamespace
+                )
+            }
             _uiState.update {
                 it.copy(
                     rootStatus = result,
                     isCheckingRoot = false
                 )
             }
+        }
+    }
+
+    fun selectExecutionBackend(backend: ExecutionBackend) {
+        viewModelScope.launch {
+            val updated = _uiState.value.settings.copy(executionBackend = backend)
+            repository.saveSettings(updated)
+            _uiState.update {
+                it.copy(
+                    settings = updated,
+                    snackbarMessage = "Mode eksekusi diubah ke ${backend.label}"
+                )
+            }
+            refreshRootStatus()
         }
     }
 
