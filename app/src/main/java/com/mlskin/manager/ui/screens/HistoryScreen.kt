@@ -144,42 +144,57 @@ fun HistoryScreen(
                     Text(
                         text = "Script Terpasang",
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${uiState.history.size} skin • Backup: ${formatBytes(uiState.backupSizeBytes)}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 if (uiState.history.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         if (hasAnyBackup) {
                             IconButton(
                                 onClick = { showDeleteAllBackupsDialog = true },
-                                enabled = !uiState.isRestoring && !uiState.isInstalling
+                                enabled = !uiState.isRestoring && !uiState.isInstalling,
+                                modifier = Modifier.size(36.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DeleteForever,
                                     contentDescription = "Hapus Semua Backup",
-                                    tint = GoldPrimary
+                                    tint = GoldPrimary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                         OutlinedButton(
                             onClick = { showRestoreAllDialog = true },
                             enabled = !uiState.isRestoring && !uiState.isInstalling,
-                            border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.6f))
+                            border = BorderStroke(1.dp, CrimsonError.copy(alpha = 0.6f)),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Restore,
                                 contentDescription = null,
                                 tint = CrimsonError,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Restore Semua", color = CrimsonError)
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Restore Semua",
+                                color = CrimsonError,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1
+                            )
                         }
                     }
                 }

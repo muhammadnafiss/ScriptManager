@@ -103,13 +103,13 @@ fun GlassBottomNavBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp)
+                .height(58.dp)
                 .shadow(
                     elevation = 18.dp,
                     shape = CircleShape,
@@ -196,10 +196,10 @@ fun GlassBottomNavBar(
                                     imageVector = item.icon,
                                     contentDescription = item.label,
                                     tint = contentColor,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(1.dp))
                             Text(
                                 text = item.label,
                                 color = contentColor,
