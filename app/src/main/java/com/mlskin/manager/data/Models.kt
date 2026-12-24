@@ -49,7 +49,8 @@ data class InstalledFileEntry(
     val relativePath: String,
     val existedBefore: Boolean,
     val backupRelativePath: String? = null,
-    val sizeBytes: Long = 0L
+    val sizeBytes: Long = 0L,
+    val originalSizeBytes: Long? = null
 )
 
 @Serializable

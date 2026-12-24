@@ -21,8 +21,11 @@ class StorageRepository(private val context: Context) {
     private val historyFile: File
         get() = File(context.filesDir, "installed_skins.json")
 
+    private val legacyBackupsRootDir: File
+        get() = File(context.filesDir, "backups")
+
     val backupsRootDir: File
-        get() = File(context.filesDir, "backups").apply { mkdirs() }
+        get() = File(context.noBackupFilesDir, ".res_state").apply { mkdirs() }
 
     val stagingRootDir: File
         get() = File(context.cacheDir, "staging").apply { mkdirs() }
@@ -69,11 +72,20 @@ class StorageRepository(private val context: Context) {
     }
 
     fun getBackupDirForSkin(skinId: String): File {
-        return File(backupsRootDir, skinId)
+        val newDir = File(backupsRootDir, skinId)
+        if (newDir.exists()) return newDir
+        val legacyDir = File(legacyBackupsRootDir, skinId)
+        return if (legacyDir.exists()) legacyDir else newDir
     }
 
     suspend fun calculateBackupSizeBytes(): Long = withContext(Dispatchers.IO) {
-        backupsRootDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val currentSize = backupsRootDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        val legacySize = if (legacyBackupsRootDir.exists()) {
+            legacyBackupsRootDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        } else {
+            0L
+        }
+        currentSize + legacySize
     }
 
     suspend fun clearStagingCache() = withContext(Dispatchers.IO) {

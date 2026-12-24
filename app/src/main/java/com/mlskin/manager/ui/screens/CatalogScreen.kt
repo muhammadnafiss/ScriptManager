@@ -3,6 +3,11 @@ package com.mlskin.manager.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -72,6 +77,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -335,22 +341,33 @@ fun CatalogScreen(
             }
         }
 
-        // Floating compact status/error pill (never shrinks the list!)
+        // Floating top in-app notification pill (drops from top, auto-dismisses)
         val bannerText = state.errorMessage ?: state.statusBanner
         val isError = state.errorMessage != null
-        if (bannerText != null) {
+        LaunchedEffect(bannerText, isError) {
+            if (bannerText != null) {
+                delay(if (isError) 4500L else 3500L)
+                viewModel.clearBanner()
+            }
+        }
+        AnimatedVisibility(
+            visible = bannerText != null,
+            enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .fillMaxWidth()
+        ) {
             Surface(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    .fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = if (isError) Color(0xFF3B151D) else Color(0xFF102A22),
                 border = BorderStroke(
                     1.dp,
                     if (isError) CrimsonError.copy(alpha = 0.55f) else EmeraldSuccess.copy(alpha = 0.5f)
                 ),
-                shadowElevation = 6.dp
+                shadowElevation = 8.dp
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
@@ -358,7 +375,7 @@ fun CatalogScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = bannerText,
+                        text = bannerText.orEmpty(),
                         color = if (isError) Color(0xFFFFB4BE) else Color(0xFF86EFAC),
                         fontSize = 12.sp,
                         maxLines = 2,

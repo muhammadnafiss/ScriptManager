@@ -12,11 +12,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -72,7 +73,10 @@ private fun ScriptManagerApp(
     LaunchedEffect(uiState.snackbarMessage) {
         val message = uiState.snackbarMessage
         if (message != null) {
-            snackbarHostState.showSnackbar(message)
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short
+            )
             installerViewModel.consumeSnackbar()
         }
     }
@@ -80,20 +84,7 @@ private fun ScriptManagerApp(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets.statusBars,
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(bottom = 86.dp)
-            ) { data ->
-                GlassSnackbar(
-                    snackbarData = data,
-                    hazeState = hazeState
-                )
-            }
-        }
+        contentWindowInsets = WindowInsets.statusBars
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
@@ -160,6 +151,19 @@ private fun ScriptManagerApp(
                 onSelectTab = { selectedTab = it },
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 12.dp)
+            ) { data ->
+                GlassSnackbar(
+                    snackbarData = data,
+                    hazeState = hazeState
+                )
+            }
 
             val availableUpdate = uiState.availableUpdate
             if (availableUpdate != null) {
