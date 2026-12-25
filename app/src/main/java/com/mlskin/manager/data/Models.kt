@@ -11,14 +11,22 @@ enum class ExecutionBackend(val label: String) {
 }
 
 @Serializable
+enum class AcquisitionMode(val label: String) {
+    CLOUD_SFILE("Cloud SFile"),
+    LOCAL_GENERATOR("Buat Otomatis")
+}
+
+@Serializable
 data class AppSettings(
     val targetAssetsPath: String = DEFAULT_MLBB_ASSETS_PATH,
     val autoBackup: Boolean = true,
+    val skipUiFolder: Boolean = true,
     val useGlobalMountNamespace: Boolean = true,
     val mirrorDownloadsToPublic: Boolean = false,
     val autoQueueAfterDownload: Boolean = false,
     val silentRootUpdateInstall: Boolean = true,
-    val executionBackend: ExecutionBackend = ExecutionBackend.ROOT
+    val executionBackend: ExecutionBackend = ExecutionBackend.ROOT,
+    val preferredAcquisitionMode: AcquisitionMode = AcquisitionMode.CLOUD_SFILE
 ) {
     fun resolveMlbbPackageName(): String {
         val marker = "/Android/data/"
@@ -64,7 +72,70 @@ data class InstalledSkinRecord(
     val hasBackup: Boolean,
     val totalFiles: Int,
     val totalBytes: Long,
-    val files: List<InstalledFileEntry>
+    val files: List<InstalledFileEntry>,
+    val isLocalRecipe: Boolean = false,
+    val skippedUiFiles: Int = 0
+)
+
+@Serializable
+data class AssetLayerSummary(
+    val artCount: Int = 0,
+    val audioCount: Int = 0,
+    val uiCount: Int = 0,
+    val otherCount: Int = 0
+) {
+    val totalCount: Int get() = artCount + audioCount + uiCount + otherCount
+
+    companion object {
+        fun fromPaths(paths: Iterable<String>): AssetLayerSummary {
+            var art = 0
+            var audio = 0
+            var ui = 0
+            var other = 0
+            for (raw in paths) {
+                val clean = raw.trimStart('/').lowercase()
+                when {
+                    clean.startsWith("art/") -> art++
+                    clean.startsWith("audio/") -> audio++
+                    clean.startsWith("ui/") -> ui++
+                    else -> other++
+                }
+            }
+            return AssetLayerSummary(art, audio, ui, other)
+        }
+    }
+}
+
+@Serializable
+data class LocalSwapPair(
+    val sourceRelativePath: String,
+    val targetRelativePath: String,
+    val sizeBytes: Long = 0L
+)
+
+@Serializable
+data class LocalSkinRecipe(
+    val id: String,
+    val heroName: String,
+    val displayName: String,
+    val swaps: List<LocalSwapPair>,
+    val createdAtMillis: Long,
+    val originLabel: String,
+    val skippedUiCount: Int = 0,
+    val unmatchedCustomCount: Int = 0
+) {
+    val totalBytes: Long get() = swaps.sumOf { it.sizeBytes }
+    val layerSummary: AssetLayerSummary
+        get() = AssetLayerSummary.fromPaths(swaps.map { it.targetRelativePath })
+}
+
+data class ZipInspectionReport(
+    val sourceFileName: String,
+    val heroName: String,
+    val totalZipFiles: Int,
+    val matchedSwaps: List<LocalSwapPair>,
+    val uiFilesCount: Int,
+    val unmatchedFiles: List<String>
 )
 
 enum class QueueItemStatus {
@@ -84,7 +155,8 @@ data class QueueItem(
     val detectedStructure: String? = null,
     val fileCount: Int = 0,
     val message: String? = null,
-    val conflictingSkins: List<String> = emptyList()
+    val conflictingSkins: List<String> = emptyList(),
+    val layerSummary: AssetLayerSummary? = null
 )
 
 data class RootCheckResult(

@@ -21,6 +21,9 @@ class StorageRepository(private val context: Context) {
     private val historyFile: File
         get() = File(context.filesDir, "installed_skins.json")
 
+    private val localRecipesFile: File
+        get() = File(context.filesDir, "local_recipes.json")
+
     private val legacyBackupsRootDir: File
         get() = File(context.filesDir, "backups")
 
@@ -68,6 +71,37 @@ class StorageRepository(private val context: Context) {
     suspend fun updateHistoryRecord(updatedRecord: InstalledSkinRecord): List<InstalledSkinRecord> {
         val updated = loadHistory().map { if (it.id == updatedRecord.id) updatedRecord else it }
         saveHistory(updated)
+        return updated
+    }
+
+    suspend fun loadLocalRecipes(): List<LocalSkinRecipe> = withContext(Dispatchers.IO) {
+        if (!localRecipesFile.exists()) return@withContext emptyList()
+        runCatching {
+            json.decodeFromString<List<LocalSkinRecipe>>(localRecipesFile.readText())
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun saveLocalRecipes(recipes: List<LocalSkinRecipe>) = withContext(Dispatchers.IO) {
+        localRecipesFile.writeText(json.encodeToString(recipes))
+    }
+
+    suspend fun upsertLocalRecipe(recipe: LocalSkinRecipe): List<LocalSkinRecipe> {
+        val current = loadLocalRecipes().toMutableList()
+        val existingIdx = current.indexOfFirst {
+            it.id == recipe.id || it.displayName.equals(recipe.displayName, ignoreCase = true)
+        }
+        if (existingIdx >= 0) {
+            current[existingIdx] = recipe
+        } else {
+            current.add(0, recipe)
+        }
+        saveLocalRecipes(current)
+        return current
+    }
+
+    suspend fun removeLocalRecipe(recipeId: String): List<LocalSkinRecipe> {
+        val updated = loadLocalRecipes().filterNot { it.id == recipeId }
+        saveLocalRecipes(updated)
         return updated
     }
 

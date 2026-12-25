@@ -25,19 +25,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,10 +54,17 @@ import com.mlskin.manager.BuildConfig
 import com.mlskin.manager.data.AppSettings
 import com.mlskin.manager.data.ExecutionBackend
 import com.mlskin.manager.ui.MainUiState
-import com.mlskin.manager.ui.theme.GoldPrimary
-import com.mlskin.manager.ui.theme.OutlineSubtle
-import com.mlskin.manager.ui.theme.SurfaceCard
-import com.mlskin.manager.ui.theme.SurfaceElevated
+import com.mlskin.manager.ui.components.VaultSectionHeader
+import com.mlskin.manager.ui.components.VaultTopBar
+import com.mlskin.manager.ui.theme.AccentAmber
+import com.mlskin.manager.ui.theme.AccentJade
+import com.mlskin.manager.ui.theme.AccentOnAmber
+import com.mlskin.manager.ui.theme.BgCanvas
+import com.mlskin.manager.ui.theme.BorderHairline
+import com.mlskin.manager.ui.theme.SurfaceContainer
+import com.mlskin.manager.ui.theme.SurfaceContainerHigh
+import com.mlskin.manager.ui.theme.SurfaceShell
+import com.mlskin.manager.ui.theme.TextPrimary
 import com.mlskin.manager.ui.theme.TextSecondary
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,6 +74,7 @@ fun SettingsScreen(
     onUpdateTargetPath: (String) -> Unit,
     onSelectExecutionBackend: (ExecutionBackend) -> Unit,
     onToggleAutoBackup: (Boolean) -> Unit,
+    onToggleSkipUi: (Boolean) -> Unit,
     onToggleGlobalMount: (Boolean) -> Unit,
     onToggleMirrorDownloads: (Boolean) -> Unit,
     onToggleAutoQueue: (Boolean) -> Unit,
@@ -84,43 +91,37 @@ fun SettingsScreen(
         pathDraft = uiState.settings.targetAssetsPath
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgCanvas)
     ) {
-        item {
-            Column {
-                Text(
-                    text = "Pengaturan",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Atur direktori target MLBB, backup otomatis, dan mode root",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-            }
-        }
+        VaultTopBar(
+            title = "Setelan",
+            backend = uiState.settings.executionBackend,
+            rootStatus = uiState.rootStatus,
+            isCheckingRoot = uiState.isCheckingRoot,
+            onRefreshAccess = onRefreshRoot,
+            onLaunchMlbb = onLaunchMlbb
+        )
 
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                border = BorderStroke(1.dp, OutlineSubtle)
-            ) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 96.dp)
+        ) {
+            // Section 1: Target MLBB Path
+            item {
+                VaultSectionHeader(
+                    title = "Direktori Target MLBB",
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceShell)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Direktori Target Assets MLBB",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
                     OutlinedTextField(
                         value = pathDraft,
                         onValueChange = { pathDraft = it },
@@ -135,361 +136,317 @@ fun SettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         AppSettings.PRESET_PATHS.forEach { (label, presetPath) ->
+                            val selected = pathDraft.trimEnd('/') == presetPath
                             FilterChip(
-                                selected = pathDraft.trimEnd('/') == presetPath,
+                                selected = selected,
                                 onClick = {
                                     pathDraft = presetPath
                                     onUpdateTargetPath(presetPath)
                                 },
-                                label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = AccentAmber.copy(alpha = 0.2f),
+                                    selectedLabelColor = AccentAmber
+                                )
                             )
                         }
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = { onUpdateTargetPath(pathDraft) },
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = GoldPrimary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary
+                                containerColor = AccentAmber,
+                                contentColor = AccentOnAmber
                             ),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
                         ) {
                             Text("Simpan Path", fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(onClick = onRefreshRoot) {
-                            Text("Tes Path")
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                border = BorderStroke(1.dp, OutlineSubtle)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Mode Eksekusi (Root / Shizuku)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Pilih Root (su) untuk perangkat root, atau Shizuku untuk akses Android/data tanpa root.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        ExecutionBackend.entries.forEach { backend ->
-                            FilterChip(
-                                selected = uiState.settings.executionBackend == backend,
-                                onClick = { onSelectExecutionBackend(backend) },
-                                label = { Text(backend.label, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = OutlineSubtle)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Auto-Backup File Asli",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Salin file asli MLBB sebelum ditimpa agar fitur 1-tap Restore bisa mengembalikan skin default.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = uiState.settings.autoBackup,
-                            onCheckedChange = onToggleAutoBackup
-                        )
-                    }
-
-                    HorizontalDivider(color = OutlineSubtle)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Global Mount Namespace (su -mm)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Disarankan aktif untuk Magisk / KernelSU di Android 11+ agar path /storage/emulated/0/Android/data selalu terbaca.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = uiState.settings.useGlobalMountNamespace,
-                            onCheckedChange = onToggleGlobalMount
-                        )
-                    }
-
-                    HorizontalDivider(color = OutlineSubtle)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Salin Unduhan ke Folder Publik",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Nonaktif menghemat ruang 2x lipat. Aktifkan jika ingin melihat file .zip di Download/SFileScripts lewat File Manager.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = uiState.settings.mirrorDownloadsToPublic,
-                            onCheckedChange = onToggleMirrorDownloads
-                        )
-                    }
-
-                    HorizontalDivider(color = OutlineSubtle)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Auto-Antre Setelah Unduhan Selesai",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Otomatis masukkan file .zip yang baru selesai diunduh ke tab Pasang.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = uiState.settings.autoQueueAfterDownload,
-                            onCheckedChange = onToggleAutoQueue
-                        )
-                    }
-
-                    HorizontalDivider(color = OutlineSubtle)
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Update Aplikasi Senyap via Root",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Pasang update APK otomatis lewat pm install -r jika root aktif (fallback ke installer Android bila gagal).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = uiState.settings.silentRootUpdateInstall,
-                            onCheckedChange = onToggleSilentRootUpdate
-                        )
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                border = BorderStroke(1.dp, OutlineSubtle)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Penyimpanan Internal Aplikasi",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Total ukuran backup file asli: ${formatBytes(uiState.backupSizeBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    OutlinedButton(
-                        onClick = onClearCache,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Bersihkan Cache Ekstraksi Sementara")
-                    }
-                    OutlinedButton(
-                        onClick = onLaunchMlbb,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Buka MLBB (${uiState.settings.resolveMlbbPackageName()})")
-                    }
-                }
-            }
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                border = BorderStroke(1.dp, OutlineSubtle)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Pembaruan Aplikasi",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Versi saat ini: v${BuildConfig.VERSION_NAME} • Cek otomatis ke GitHub Releases saat aplikasi dibuka.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                    OutlinedButton(
-                        onClick = onCheckUpdate,
-                        enabled = !uiState.isCheckingUpdate,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (uiState.isCheckingUpdate) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Memeriksa Update...")
-                        } else {
-                            Text("Cek Update Sekarang")
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            val developerGithubUrl = "https://github.com/muhammadnafiss"
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(developerGithubUrl))
-                            )
-                        }
-                    },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                border = BorderStroke(1.dp, OutlineSubtle)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Developer",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(SurfaceElevated),
-                            contentAlignment = Alignment.Center
+                        OutlinedButton(
+                            onClick = onRefreshRoot,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderHairline),
+                            modifier = Modifier.height(46.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Code,
-                                contentDescription = null,
-                                tint = GoldPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Text("Tes Akses", color = TextPrimary)
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Muhammad Nafis",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "@muhammadnafiss • GitHub",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
+                    }
+                }
+                HorizontalDivider(thickness = 1.dp, color = BorderHairline)
+            }
+
+            // Section 2: Execution & Safety
+            item {
+                VaultSectionHeader(
+                    title = "Eksekusi & Proteksi Game",
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceShell)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Backend Eksekusi",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Gunakan Root (su) untuk perangkat Magisk/KernelSU, atau Shizuku untuk akses non-root.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ExecutionBackend.entries.forEach { backend ->
+                                FilterChip(
+                                    selected = uiState.settings.executionBackend == backend,
+                                    onClick = { onSelectExecutionBackend(backend) },
+                                    label = { Text(backend.label, style = MaterialTheme.typography.labelMedium) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = AccentAmber.copy(alpha = 0.2f),
+                                        selectedLabelColor = AccentAmber
+                                    )
+                                )
+                            }
                         }
+                    }
+
+                    HorizontalDivider(color = BorderHairline)
+
+                    SettingToggleRow(
+                        title = "Lindungi Icon Hero (Skip Folder UI/)",
+                        subtitle = "Otomatis melewati folder UI/ dari ZIP pihak ketiga agar sprite atlas icon hero baru tidak hilang.",
+                        checked = uiState.settings.skipUiFolder,
+                        accentTrack = AccentJade,
+                        onCheckedChange = onToggleSkipUi
+                    )
+
+                    HorizontalDivider(color = BorderHairline)
+
+                    SettingToggleRow(
+                        title = "Auto-Backup File Asli Terverifikasi",
+                        subtitle = "Simpan salinan file asli MLBB di ruang internal terisolasi dengan verifikasi ukuran byte.",
+                        checked = uiState.settings.autoBackup,
+                        onCheckedChange = onToggleAutoBackup
+                    )
+
+                    HorizontalDivider(color = BorderHairline)
+
+                    SettingToggleRow(
+                        title = "Global Mount Namespace (su -mm)",
+                        subtitle = "Disarankan aktif di Android 11+ agar path Android/data selalu terbaca oleh root.",
+                        checked = uiState.settings.useGlobalMountNamespace,
+                        onCheckedChange = onToggleGlobalMount
+                    )
+                }
+                HorizontalDivider(thickness = 1.dp, color = BorderHairline)
+            }
+
+            // Section 3: Downloads & Updates
+            item {
+                VaultSectionHeader(
+                    title = "Unduhan & Pembaruan",
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceShell)
+                ) {
+                    SettingToggleRow(
+                        title = "Auto-Antre Setelah Unduhan Selesai",
+                        subtitle = "Otomatis memasukkan file .zip hasil unduhan SFile ke antrean tab Pasang.",
+                        checked = uiState.settings.autoQueueAfterDownload,
+                        onCheckedChange = onToggleAutoQueue
+                    )
+
+                    HorizontalDivider(color = BorderHairline)
+
+                    SettingToggleRow(
+                        title = "Salin Unduhan ke Folder Publik",
+                        subtitle = "Simpan salinan ekstra di Download/SFileScripts agar terlihat di File Manager.",
+                        checked = uiState.settings.mirrorDownloadsToPublic,
+                        onCheckedChange = onToggleMirrorDownloads
+                    )
+
+                    HorizontalDivider(color = BorderHairline)
+
+                    SettingToggleRow(
+                        title = "Install Update Senyap via Root",
+                        subtitle = "Gunakan pm install -r otomatis saat memasang pembaruan versi stabil.",
+                        checked = uiState.settings.silentRootUpdateInstall,
+                        onCheckedChange = onToggleSilentRootUpdate
+                    )
+
+                    HorizontalDivider(color = BorderHairline)
+
+                    Column(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Versi v${BuildConfig.VERSION_NAME} • Backup tersimpan: ${formatBytes(uiState.backupSizeBytes)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onClearCache,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, BorderHairline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                            ) {
+                                Text("Bersihkan Cache", color = TextPrimary)
+                            }
+                            OutlinedButton(
+                                onClick = onCheckUpdate,
+                                enabled = !uiState.isCheckingUpdate,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, BorderHairline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                            ) {
+                                if (uiState.isCheckingUpdate) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(15.dp),
+                                        strokeWidth = 2.dp,
+                                        color = AccentAmber
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Mengecek...", color = TextPrimary)
+                                } else {
+                                    Text("Cek Rilis Stabil", color = TextPrimary)
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(thickness = 1.dp, color = BorderHairline)
+            }
+
+            // Section 4: Developer
+            item {
+                val developerGithubUrl = "https://github.com/muhammadnafiss"
+                VaultSectionHeader(
+                    title = "Pengembang",
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceShell)
+                        .clickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(developerGithubUrl))
+                                )
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(SurfaceContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = "Buka GitHub Developer",
-                            tint = GoldPrimary,
+                            imageVector = Icons.Rounded.Code,
+                            contentDescription = null,
+                            tint = AccentAmber,
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Muhammad Nafis",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "@muhammadnafiss • GitHub",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "Buka GitHub Developer",
+                        tint = AccentAmber,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
+                HorizontalDivider(thickness = 1.dp, color = BorderHairline)
             }
         }
+    }
+}
+
+@Composable
+private fun SettingToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    accentTrack: androidx.compose.ui.graphics.Color = AccentAmber,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = AccentOnAmber,
+                checkedTrackColor = accentTrack,
+                uncheckedThumbColor = TextSecondary,
+                uncheckedTrackColor = SurfaceContainerHigh
+            )
+        )
     }
 }

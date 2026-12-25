@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,16 +27,11 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.InstallMobile
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,21 +46,28 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mlskin.manager.data.QueueItem
 import com.mlskin.manager.data.QueueItemStatus
-import com.mlskin.manager.data.RootCheckResult
 import com.mlskin.manager.ui.MainUiState
-import com.mlskin.manager.ui.theme.CrimsonError
-import com.mlskin.manager.ui.theme.EmeraldSuccess
-import com.mlskin.manager.ui.theme.GoldPrimary
-import com.mlskin.manager.ui.theme.IndigoSecondary
-import com.mlskin.manager.ui.theme.OutlineSubtle
-import com.mlskin.manager.ui.theme.SurfaceCard
-import com.mlskin.manager.ui.theme.SurfaceElevated
+import com.mlskin.manager.ui.components.AssetLayerProvenanceRow
+import com.mlskin.manager.ui.components.UiSafetyToggleBanner
+import com.mlskin.manager.ui.components.VaultSectionHeader
+import com.mlskin.manager.ui.components.VaultTopBar
+import com.mlskin.manager.ui.theme.AccentAmber
+import com.mlskin.manager.ui.theme.AccentCoral
+import com.mlskin.manager.ui.theme.AccentJade
+import com.mlskin.manager.ui.theme.AccentOnAmber
+import com.mlskin.manager.ui.theme.AccentViolet
+import com.mlskin.manager.ui.theme.BgCanvas
+import com.mlskin.manager.ui.theme.BorderHairline
+import com.mlskin.manager.ui.theme.SurfaceContainer
+import com.mlskin.manager.ui.theme.SurfaceShell
+import com.mlskin.manager.ui.theme.TextPrimary
 import com.mlskin.manager.ui.theme.TextSecondary
 
 @Composable
 fun InstallScreen(
     uiState: MainUiState,
     onRefreshRoot: () -> Unit,
+    onToggleSkipUi: (Boolean) -> Unit,
     onAddZips: (List<Uri>) -> Unit,
     onRemoveQueueItem: (String) -> Unit,
     onClearQueue: () -> Unit,
@@ -83,215 +86,195 @@ fun InstallScreen(
         it.status == QueueItemStatus.PENDING || it.status == QueueItemStatus.FAILED
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgCanvas)
     ) {
-        item {
-            Column {
-                Text(
-                    text = "Script Installer",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Auto-extract ZIP & salin langsung ke assets MLBB via Root",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-            }
-        }
+        VaultTopBar(
+            title = "Pasang Script",
+            backend = uiState.settings.executionBackend,
+            rootStatus = uiState.rootStatus,
+            isCheckingRoot = uiState.isCheckingRoot,
+            onRefreshAccess = onRefreshRoot,
+            onLaunchMlbb = onLaunchMlbb
+        )
 
-        item {
-            RootStatusCard(
-                rootStatus = uiState.rootStatus,
-                isChecking = uiState.isCheckingRoot,
-                targetPath = uiState.settings.targetAssetsPath,
-                onRefresh = onRefreshRoot
-            )
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                border = BorderStroke(1.dp, OutlineSubtle)
-            ) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(bottom = 96.dp)
+        ) {
+            // Workbench: Target Path + UI Protection + Add ZIP Button
+            item {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SurfaceShell)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    UiSafetyToggleBanner(
+                        skipUiFolder = uiState.settings.skipUiFolder,
+                        onToggle = onToggleSkipUi
+                    )
+
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                zipPickerLauncher.launch(
+                                    arrayOf(
+                                        "application/zip",
+                                        "application/x-zip-compressed",
+                                        "application/octet-stream"
+                                    )
+                                )
+                            },
+                            enabled = !uiState.isInstalling,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentAmber,
+                                contentColor = AccentOnAmber
+                            )
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (uiState.queue.isEmpty()) "Pilih File ZIP Skin" else "Tambah ZIP Lagi",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (uiState.queue.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = onClearQueue,
+                                enabled = !uiState.isInstalling,
+                                modifier = Modifier.height(48.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, BorderHairline),
+                                contentPadding = PaddingValues(horizontal = 14.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteSweep,
+                                    contentDescription = "Bersihkan Antrean",
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Bersihkan", color = TextPrimary, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Target: ${uiState.settings.targetAssetsPath}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                HorizontalDivider(thickness = 1.dp, color = BorderHairline)
+            }
+
+            if (uiState.queue.isNotEmpty()) {
+                item {
+                    VaultSectionHeader(
+                        title = "Manifest Antrean",
+                        trailingText = "${uiState.queue.size} paket",
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = BorderHairline)
+                }
+
+                items(uiState.queue, key = { it.id }) { item ->
+                    QueueManifestRow(
+                        item = item,
+                        skipUiActive = uiState.settings.skipUiFolder,
+                        canRemove = !uiState.isInstalling,
+                        onRemove = { onRemoveQueueItem(item.id) }
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = BorderHairline)
+                }
+
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 16.dp)
+                    ) {
+                        Button(
+                            onClick = onStartInstall,
+                            enabled = !uiState.isInstalling && pendingCount > 0 && uiState.rootStatus?.isRooted == true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AccentJade,
+                                contentColor = AccentOnAmber
+                            )
+                        ) {
+                            if (uiState.isInstalling) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = AccentOnAmber
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Sedang Memasang ke MLBB...",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else {
+                                Icon(Icons.Rounded.InstallMobile, contentDescription = null, modifier = Modifier.size(19.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (pendingCount > 0) {
+                                        "Pasang Sekarang ($pendingCount Paket)"
+                                    } else {
+                                        "Semua Paket Sudah Terpasang"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.FolderZip,
                             contentDescription = null,
-                            tint = GoldPrimary,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Pilih File Script Skin (.zip)",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Bisa pilih 1 atau banyak file ZIP sekaligus untuk dipasang berurutan.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-
-                    Button(
-                        onClick = {
-                            zipPickerLauncher.launch(
-                                arrayOf(
-                                    "application/zip",
-                                    "application/x-zip-compressed",
-                                    "application/octet-stream"
-                                )
-                            )
-                        },
-                        enabled = !uiState.isInstalling,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = GoldPrimary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (uiState.queue.isEmpty()) "Pilih File ZIP Skin" else "Tambah File ZIP Lagi",
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-
-        if (uiState.queue.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Antrean Pasang (${uiState.queue.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    OutlinedButton(
-                        onClick = onClearQueue,
-                        enabled = !uiState.isInstalling,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteSweep,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Bersihkan")
-                    }
-                }
-            }
-
-            items(uiState.queue, key = { it.id }) { item ->
-                QueueItemCard(
-                    item = item,
-                    canRemove = !uiState.isInstalling,
-                    onRemove = { onRemoveQueueItem(item.id) }
-                )
-            }
-
-            item {
-                FilledTonalButton(
-                    onClick = onStartInstall,
-                    enabled = !uiState.isInstalling && pendingCount > 0 && uiState.rootStatus?.isRooted == true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = EmeraldSuccess,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    if (uiState.isInstalling) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text("Sedang Memasang...", fontWeight = FontWeight.Bold)
-                    } else {
-                        Icon(Icons.Rounded.InstallMobile, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (pendingCount > 0) "Install Semua ($pendingCount ZIP)" else "Semua Sudah Terpasang",
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        } else {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                    border = BorderStroke(1.dp, OutlineSubtle)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Fitur Otomatis Aktif",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = IndigoSecondary
+                            tint = AccentAmber,
+                            modifier = Modifier.size(36.dp)
                         )
                         Text(
-                            text = "• Smart-Detect: Otomatis mencari folder Art, Audio, UI, Document, atau assets di dalam ZIP meski terbungkus folder ekstra.",
+                            text = "Antrean Pasang Kosong",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "Pilih satu atau beberapa file .zip dari penyimpanan HP, atau kirim langsung dari tab Sumber Script. Struktur folder assets akan terdeteksi otomatis dan file asli dicadangkan sebelum ditimpa.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
-                        Text(
-                            text = "• Auto-Backup: ${if (uiState.settings.autoBackup) "Aktif" else "Nonaktif"} — file asli MLBB yang tertimpa otomatis dicadangkan agar bisa di-restore 1 klik.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                        Text(
-                            text = "• Batch Root Copy: Semua file disalin dalam sekali eksekusi root tanpa perlu bolak-balik file manager.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        OutlinedButton(
-                            onClick = onLaunchMlbb,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text("Buka MLBB")
-                        }
                     }
                 }
             }
@@ -300,115 +283,9 @@ fun InstallScreen(
 }
 
 @Composable
-private fun RootStatusCard(
-    rootStatus: RootCheckResult?,
-    isChecking: Boolean,
-    targetPath: String,
-    onRefresh: () -> Unit
-) {
-    val isReady = rootStatus?.isRooted == true && rootStatus.targetExists
-    val accentColor = when {
-        isChecking -> IndigoSecondary
-        isReady -> EmeraldSuccess
-        rootStatus?.isRooted == true -> GoldPrimary
-        else -> CrimsonError
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f))
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    if (isChecking) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            strokeWidth = 2.dp,
-                            color = IndigoSecondary
-                        )
-                    } else {
-                        Icon(
-                            imageVector = when {
-                                isReady -> Icons.Rounded.Security
-                                rootStatus?.isRooted == true -> Icons.Rounded.Warning
-                                else -> Icons.Rounded.Error
-                            },
-                            contentDescription = null,
-                            tint = accentColor
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = when {
-                                isChecking -> "Memeriksa akses root..."
-                                isReady -> "Root Aktif & Folder MLBB Siap"
-                                rootStatus?.isRooted == true -> "Root Aktif, Folder MLBB Belum Ditemukan"
-                                else -> "Akses Root Tidak Terdeteksi"
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accentColor
-                        )
-                        if (!isChecking && rootStatus != null) {
-                            Text(
-                                text = if (rootStatus.isRooted) {
-                                    rootStatus.suVersion
-                                } else {
-                                    rootStatus.errorMessage ?: "Izinkan akses root di Magisk/KernelSU"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                IconButton(onClick = onRefresh, enabled = !isChecking) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Cek Ulang",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = SurfaceElevated,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Target: $targetPath",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun QueueItemCard(
+private fun QueueManifestRow(
     item: QueueItem,
+    skipUiActive: Boolean,
     canRemove: Boolean,
     onRemove: () -> Unit
 ) {
@@ -418,76 +295,97 @@ private fun QueueItemCard(
 
     val statusColor = when (item.status) {
         QueueItemStatus.PENDING -> TextSecondary
-        QueueItemStatus.EXTRACTING, QueueItemStatus.BACKING_UP, QueueItemStatus.INSTALLING -> IndigoSecondary
-        QueueItemStatus.SUCCESS -> EmeraldSuccess
-        QueueItemStatus.FAILED -> CrimsonError
+        QueueItemStatus.EXTRACTING, QueueItemStatus.BACKING_UP, QueueItemStatus.INSTALLING -> AccentViolet
+        QueueItemStatus.SUCCESS -> AccentJade
+        QueueItemStatus.FAILED -> AccentCoral
     }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-        border = BorderStroke(1.dp, OutlineSubtle)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(BgCanvas)
+            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        HeroAvatar(title = item.fileName, sizeDp = 44)
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            if (isWorking) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    strokeWidth = 2.dp,
-                    color = IndigoSecondary
-                )
-            } else {
-                Icon(
-                    imageVector = when (item.status) {
-                        QueueItemStatus.SUCCESS -> Icons.Rounded.CheckCircle
-                        QueueItemStatus.FAILED -> Icons.Rounded.Error
-                        else -> Icons.Rounded.FolderZip
-                    },
-                    contentDescription = null,
-                    tint = statusColor,
-                    modifier = Modifier.size(24.dp)
+            Text(
+                text = item.fileName,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            val summary = item.layerSummary
+            if (summary != null && summary.totalCount > 0) {
+                AssetLayerProvenanceRow(
+                    summary = summary,
+                    skipUiActive = skipUiActive
                 )
             }
 
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = item.fileName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (item.detectedStructure != null) {
-                    Text(
-                        text = "${item.detectedStructure} • ${item.fileCount} file",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = GoldPrimary
-                    )
+            if (item.conflictingSkins.isNotEmpty() && item.status != QueueItemStatus.SUCCESS) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = AccentAmber.copy(alpha = 0.14f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = AccentAmber,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Menimpa: ${item.conflictingSkins.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AccentAmber,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                if (item.conflictingSkins.isNotEmpty() && item.status != QueueItemStatus.SUCCESS) {
-                    Text(
-                        text = "Konflik file dengan: ${item.conflictingSkins.joinToString(", ")}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = GoldPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (isWorking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(12.dp),
+                        strokeWidth = 1.75.dp,
+                        color = AccentViolet
+                    )
+                } else if (item.status == QueueItemStatus.SUCCESS || item.status == QueueItemStatus.FAILED) {
+                    Icon(
+                        imageVector = if (item.status == QueueItemStatus.SUCCESS) {
+                            Icons.Rounded.CheckCircle
+                        } else {
+                            Icons.Rounded.Error
+                        },
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(14.dp)
                     )
                 }
                 Text(
                     text = item.message ?: when (item.status) {
                         QueueItemStatus.PENDING -> "Siap dipasang"
-                        QueueItemStatus.EXTRACTING -> "Mengekstrak..."
+                        QueueItemStatus.EXTRACTING -> "Mengekstrak arsip..."
                         QueueItemStatus.BACKING_UP -> "Mem-backup file asli..."
-                        QueueItemStatus.INSTALLING -> "Menyalin ke MLBB..."
+                        QueueItemStatus.INSTALLING -> "Menyalin ke assets MLBB..."
                         QueueItemStatus.SUCCESS -> "Berhasil dipasang"
                         QueueItemStatus.FAILED -> "Gagal dipasang"
                     },
@@ -497,16 +395,19 @@ private fun QueueItemCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
 
-            if (canRemove) {
-                IconButton(onClick = onRemove) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Hapus dari antrean",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+        if (canRemove) {
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Hapus dari antrean",
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

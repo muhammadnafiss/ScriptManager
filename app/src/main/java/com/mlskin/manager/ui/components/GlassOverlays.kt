@@ -45,8 +45,8 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 
-internal val GlassModalBackground = Color(0xFF121826).copy(alpha = 0.90f)
-internal val GlassDividerColor = Color.White.copy(alpha = 0.12f)
+internal val GlassModalBackground = Color(0xFF171421).copy(alpha = 0.96f)
+internal val GlassDividerColor = Color(0xFF302945)
 
 internal val GlassSpecularBorder = Brush.verticalGradient(
     colors = listOf(
@@ -70,13 +70,13 @@ fun GlassSnackbar(
     hazeState: HazeState,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(14.dp)
     val glassStyle = remember {
         HazeStyle(
-            backgroundColor = Color(0xFF101624),
-            tint = HazeTint(Color(0xFF121828).copy(alpha = 0.72f)),
-            blurRadius = 22.dp,
-            noiseFactor = 0.06f
+            backgroundColor = Color(0xFF171421),
+            tint = HazeTint(Color(0xFF1F1B2D).copy(alpha = 0.88f)),
+            blurRadius = 20.dp,
+            noiseFactor = 0.04f
         )
     }
 

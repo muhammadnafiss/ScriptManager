@@ -6,20 +6,25 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.mlskin.manager.BuildConfig
+import com.mlskin.manager.core.LocalSkinGenerator
 import com.mlskin.manager.core.RootShell
 import com.mlskin.manager.core.ShizukuBackend
 import com.mlskin.manager.core.SkinInstallerEngine
 import com.mlskin.manager.core.UpdateCheckResult
 import com.mlskin.manager.core.UpdateChecker
 import com.mlskin.manager.core.ZipStructureAnalyzer
+import com.mlskin.manager.data.AcquisitionMode
 import com.mlskin.manager.data.AppSettings
 import com.mlskin.manager.data.AppUpdateInfo
+import com.mlskin.manager.data.AssetLayerSummary
 import com.mlskin.manager.data.ExecutionBackend
 import com.mlskin.manager.data.InstalledSkinRecord
+import com.mlskin.manager.data.LocalSkinRecipe
 import com.mlskin.manager.data.QueueItem
 import com.mlskin.manager.data.QueueItemStatus
 import com.mlskin.manager.data.RootCheckResult
 import com.mlskin.manager.data.StorageRepository
+import com.mlskin.manager.data.ZipInspectionReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +43,12 @@ data class MainUiState(
     val queue: List<QueueItem> = emptyList(),
     val isInstalling: Boolean = false,
     val history: List<InstalledSkinRecord> = emptyList(),
+    val savedRecipes: List<LocalSkinRecipe> = emptyList(),
+    val scannedRecipes: List<LocalSkinRecipe> = emptyList(),
+    val isScanningLocal: Boolean = false,
+    val isInspectingZip: Boolean = false,
+    val lastInspectionReport: ZipInspectionReport? = null,
+    val localSearchQuery: String = "",
     val isRestoring: Boolean = false,
     val restoreProgressText: String? = null,
     val backupSizeBytes: Long = 0L,
@@ -68,11 +79,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val settings = repository.loadSettings()
             val history = repository.loadHistory()
+            val savedRecipes = repository.loadLocalRecipes()
             val backupSize = repository.calculateBackupSizeBytes()
             _uiState.update {
                 it.copy(
                     settings = settings,
                     history = history,
+                    savedRecipes = savedRecipes,
                     backupSizeBytes = backupSize
                 )
             }
@@ -244,6 +257,186 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectAcquisitionMode(mode: AcquisitionMode) {
+        viewModelScope.launch {
+            val updated = _uiState.value.settings.copy(preferredAcquisitionMode = mode)
+            repository.saveSettings(updated)
+            _uiState.update { it.copy(settings = updated) }
+        }
+    }
+
+    fun toggleSkipUiFolder(enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = _uiState.value.settings.copy(skipUiFolder = enabled)
+            repository.saveSettings(updated)
+            _uiState.update {
+                it.copy(
+                    settings = updated,
+                    snackbarMessage = if (enabled) {
+                        "Proteksi icon aktif: folder UI/ di dalam script akan dilewati."
+                    } else {
+                        "Proteksi folder UI/ dinonaktifkan."
+                    }
+                )
+            }
+        }
+    }
+
+    fun onLocalSearchQueryChange(query: String) {
+        _uiState.update { it.copy(localSearchQuery = query) }
+    }
+
+    fun dismissInspectionReport() {
+        _uiState.update { it.copy(lastInspectionReport = null) }
+    }
+
+    fun scanLocalMlbbSkins() {
+        val state = _uiState.value
+        if (state.isScanningLocal) return
+        if (state.rootStatus?.isRooted != true) {
+            showMessage("Aktifkan akses ${state.settings.executionBackend.label} terlebih dahulu.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isScanningLocal = true) }
+            val res = LocalSkinGenerator.scanDeviceMlbbVariants(
+                context = getApplication<Application>().applicationContext,
+                settings = state.settings
+            )
+            if (res.isSuccess) {
+                val found = res.getOrThrow()
+                _uiState.update {
+                    it.copy(
+                        isScanningLocal = false,
+                        scannedRecipes = found,
+                        snackbarMessage = if (found.isEmpty()) {
+                            "Tidak ditemukan pasangan varian skin yang cocok di folder Art/Audio MLBB."
+                        } else {
+                            "Ditemukan ${found.size} varian skin lokal siap rakit!"
+                        }
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isScanningLocal = false,
+                        snackbarMessage = res.exceptionOrNull()?.message ?: "Gagal memindai data MLBB"
+                    )
+                }
+            }
+        }
+    }
+
+    fun inspectZipAndBuildRecipe(uri: Uri, explicitName: String? = null) {
+        val state = _uiState.value
+        if (state.isInspectingZip) return
+        if (state.rootStatus?.isRooted != true) {
+            showMessage("Aktifkan akses ${state.settings.executionBackend.label} untuk mencocokkan hash dengan MLBB.")
+            return
+        }
+        val resolvedName = explicitName ?: resolveFileName(uri)
+        viewModelScope.launch {
+            _uiState.update { it.copy(isInspectingZip = true, lastInspectionReport = null) }
+            val res = LocalSkinGenerator.inspectAndConvertZip(
+                context = getApplication<Application>().applicationContext,
+                uri = uri,
+                fileName = resolvedName,
+                repository = repository,
+                settings = state.settings
+            )
+            if (res.isSuccess) {
+                val (report, recipe) = res.getOrThrow()
+                val updatedRecipes = if (recipe != null) {
+                    repository.upsertLocalRecipe(recipe)
+                } else {
+                    repository.loadLocalRecipes()
+                }
+                _uiState.update {
+                    it.copy(
+                        isInspectingZip = false,
+                        savedRecipes = updatedRecipes,
+                        lastInspectionReport = report,
+                        snackbarMessage = if (recipe != null) {
+                            "Resep lokal dibuat (${recipe.swaps.size} file cocok dari MLBB)!"
+                        } else {
+                            "Tidak ada file yang identik dengan data MLBB lokal saat ini."
+                        }
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isInspectingZip = false,
+                        snackbarMessage = res.exceptionOrNull()?.message ?: "Gagal menginspeksi ZIP"
+                    )
+                }
+            }
+        }
+    }
+
+    fun inspectLocalZipPath(filePath: String, displayName: String) {
+        val file = File(filePath)
+        if (!file.exists()) {
+            showMessage("File tidak ditemukan: $displayName")
+            return
+        }
+        selectAcquisitionMode(AcquisitionMode.LOCAL_GENERATOR)
+        inspectZipAndBuildRecipe(Uri.fromFile(file), displayName)
+    }
+
+    fun saveScannedRecipe(recipe: LocalSkinRecipe) {
+        viewModelScope.launch {
+            val updated = repository.upsertLocalRecipe(recipe)
+            _uiState.update {
+                it.copy(
+                    savedRecipes = updated,
+                    snackbarMessage = "Resep \"${recipe.displayName}\" disimpan ke koleksi lokal."
+                )
+            }
+        }
+    }
+
+    fun deleteSavedRecipe(recipeId: String) {
+        viewModelScope.launch {
+            val updated = repository.removeLocalRecipe(recipeId)
+            _uiState.update {
+                it.copy(
+                    savedRecipes = updated,
+                    snackbarMessage = "Resep lokal dihapus."
+                )
+            }
+        }
+    }
+
+    fun installLocalRecipe(recipe: LocalSkinRecipe) {
+        val state = _uiState.value
+        if (state.isInstalling || state.isRestoring) return
+        if (state.rootStatus?.isRooted != true) {
+            showMessage("Akses ${state.settings.executionBackend.label} belum siap.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isInstalling = true) }
+            val result = runCatching {
+                engine.installLocalRecipe(recipe, _uiState.value.settings)
+            }
+            val updatedHistory = repository.loadHistory()
+            val backupSize = repository.calculateBackupSizeBytes()
+            _uiState.update {
+                it.copy(
+                    isInstalling = false,
+                    history = updatedHistory,
+                    backupSizeBytes = backupSize,
+                    snackbarMessage = if (result.isSuccess) {
+                        "Skin lokal \"${recipe.displayName}\" berhasil dipasang!"
+                    } else {
+                        "Gagal memasang resep lokal: ${result.exceptionOrNull()?.message}"
+                    }
+                )
+            }
+        }
+    }
+
     fun addZipFiles(uris: List<Uri>) {
         if (uris.isEmpty()) return
         val existingUris = _uiState.value.queue.map { it.uri }.toSet()
@@ -288,8 +481,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun checkConflictsForItems(items: List<QueueItem>) {
+        if (items.isEmpty()) return
         val activeHistory = _uiState.value.history
-        if (activeHistory.isEmpty() || items.isEmpty()) return
 
         viewModelScope.launch {
             val resolver = getApplication<Application>().contentResolver
@@ -298,21 +491,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             for (item in items) {
-                val conflicts = withContext(Dispatchers.IO) {
+                val inspected = withContext(Dispatchers.IO) {
                     runCatching {
                         resolver.openInputStream(item.uri)?.use { stream ->
                             val zipPaths = ZipStructureAnalyzer.listRelativePathsFromZip(stream)
-                            if (zipPaths.isEmpty()) return@use emptyList()
-                            historyIndex.mapNotNull { (skinName, existingPaths) ->
+                            if (zipPaths.isEmpty()) return@use (emptyList<String>() to null)
+                            val summary = AssetLayerSummary.fromPaths(zipPaths)
+                            val conflicts = historyIndex.mapNotNull { (skinName, existingPaths) ->
                                 val overlap = zipPaths.count { it in existingPaths }
                                 if (overlap > 0) "$skinName ($overlap file)" else null
                             }
-                        }.orEmpty()
-                    }.getOrDefault(emptyList())
+                            conflicts to summary
+                        } ?: (emptyList<String>() to null)
+                    }.getOrDefault(emptyList<String>() to null)
                 }
-                if (conflicts.isNotEmpty()) {
+                val (conflicts, summary) = inspected
+                if (conflicts.isNotEmpty() || summary != null) {
                     updateQueueItem(item.id) { current ->
-                        current.copy(conflictingSkins = conflicts)
+                        current.copy(
+                            conflictingSkins = if (conflicts.isNotEmpty()) conflicts else current.conflictingSkins,
+                            layerSummary = summary ?: current.layerSummary,
+                            fileCount = summary?.totalCount ?: current.fileCount
+                        )
                     }
                 }
             }

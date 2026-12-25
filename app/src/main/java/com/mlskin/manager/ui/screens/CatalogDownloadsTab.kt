@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -131,6 +132,7 @@ internal fun DownloadsTab(
     downloads: List<DownloadedScript>,
     onCancelDownload: (Long) -> Unit,
     onInstallScript: (DownloadedScript) -> Unit,
+    onConvertScriptToRecipe: ((DownloadedScript) -> Unit)? = null,
     onDeleteScript: (DownloadedScript) -> Unit,
     onDeleteAllScripts: () -> Unit
 ) {
@@ -199,8 +201,7 @@ internal fun DownloadsTab(
     } else {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 112.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp)
         ) {
             if (activeDownloads.isNotEmpty()) {
                 item(key = "active_header") {
@@ -304,7 +305,7 @@ internal fun DownloadsTab(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 4.dp, end = 2.dp, top = 6.dp, bottom = 2.dp),
+                            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -317,28 +318,28 @@ internal fun DownloadsTab(
                         Text(
                             text = "Hapus Semua",
                             color = CrimsonError,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable { showDeleteAllConfirm = true }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
+                    HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
                 }
             }
 
             items(downloads, key = { it.filePath }) { script ->
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                    border = BorderStroke(1.dp, OutlineSubtle),
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(BgObsidian)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(start = 16.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -362,7 +363,7 @@ internal fun DownloadsTab(
 
                         Button(
                             onClick = { onInstallScript(script) },
-                            modifier = Modifier.height(34.dp),
+                            modifier = Modifier.height(36.dp),
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -378,37 +379,52 @@ internal fun DownloadsTab(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Pasang",
-                                fontSize = 11.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
 
+                        if (onConvertScriptToRecipe != null) {
+                            IconButton(
+                                onClick = { onConvertScriptToRecipe(script) },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AutoFixHigh,
+                                    contentDescription = "Ubah ke Resep Lokal",
+                                    tint = EmeraldSuccess,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
                         IconButton(
                             onClick = { shareDownloadedFile(context, script.filePath) },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 Icons.Rounded.Share,
                                 contentDescription = "Bagikan",
-                                tint = PrimaryCyan,
-                                modifier = Modifier.size(17.dp)
+                                tint = TextSecondary,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
 
                         IconButton(
                             onClick = { onDeleteScript(script) },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 Icons.Rounded.Delete,
                                 contentDescription = "Hapus",
                                 tint = CrimsonError,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
+                    HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
                 }
             }
         }

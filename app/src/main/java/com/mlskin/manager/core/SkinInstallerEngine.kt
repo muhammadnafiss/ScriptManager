@@ -6,6 +6,7 @@ import com.mlskin.manager.data.AppSettings
 import com.mlskin.manager.data.ExecutionBackend
 import com.mlskin.manager.data.InstalledFileEntry
 import com.mlskin.manager.data.InstalledSkinRecord
+import com.mlskin.manager.data.LocalSkinRecipe
 import com.mlskin.manager.data.QueueItemStatus
 import com.mlskin.manager.data.StorageRepository
 import kotlinx.coroutines.Dispatchers
@@ -43,20 +44,30 @@ class SkinInstallerEngine(
                 ZipStructureAnalyzer.extractZip(input, extractedDir)
             } ?: throw IllegalStateException("Tidak dapat membuka file: $fileName")
 
-            // 2. Smart-detect MLBB assets structure
+            // 2. Smart-detect MLBB assets structure & optionally filter risky UI/ atlases
             val analyzed = ZipStructureAnalyzer.analyzeExtractedDir(extractedDir)
+            val nonUiFiles = analyzed.files.filterNot {
+                it.relativePath.trimStart('/').lowercase().startsWith("ui/")
+            }
+            val shouldSkipUi = settings.skipUiFolder && nonUiFiles.isNotEmpty() && nonUiFiles.size < analyzed.files.size
+            val effectiveFiles = if (shouldSkipUi) nonUiFiles else analyzed.files
+            val skippedUiCount = analyzed.files.size - effectiveFiles.size
+
             onStatusUpdate(
                 QueueItemStatus.EXTRACTING,
                 analyzed.detectedLabel,
-                analyzed.files.size,
-                "Ditemukan ${analyzed.files.size} file (${analyzed.detectedLabel})"
+                effectiveFiles.size,
+                buildString {
+                    append("Ditemukan ${effectiveFiles.size} file (${analyzed.detectedLabel})")
+                    if (skippedUiCount > 0) append(" • $skippedUiCount file UI dilewati")
+                }
             )
 
             // 3. Check which files already exist in target & auto-backup if enabled
             val backupDir = repository.getBackupDirForSkin(skinId)
             val existingInfo = checkExistingFiles(
                 targetBase = targetBase,
-                files = analyzed.files,
+                files = effectiveFiles,
                 settings = settings
             )
             val existingIndices = existingInfo.keys
@@ -67,7 +78,7 @@ class SkinInstallerEngine(
                 onStatusUpdate(
                     QueueItemStatus.BACKING_UP,
                     analyzed.detectedLabel,
-                    analyzed.files.size,
+                    effectiveFiles.size,
                     "Mem-backup ${existingIndices.size} file asli..."
                 )
                 backupDir.mkdirs()
@@ -76,7 +87,7 @@ class SkinInstallerEngine(
                 backupScript.appendLine("set -e")
                 val backupParents = LinkedHashSet<String>()
                 existingIndices.forEach { idx ->
-                    val entry = analyzed.files[idx]
+                    val entry = effectiveFiles[idx]
                     val dstBackup = File(backupDir, entry.relativePath).absolutePath
                     backupParents.add(File(dstBackup).parent ?: backupDir.absolutePath)
                 }
@@ -84,7 +95,7 @@ class SkinInstallerEngine(
                     backupScript.appendLine("mkdir -p ${RootShell.quote(parent)}")
                 }
                 existingIndices.forEach { idx ->
-                    val entry = analyzed.files[idx]
+                    val entry = effectiveFiles[idx]
                     val srcTarget = "$targetBase/${entry.relativePath}"
                     val dstBackup = File(backupDir, entry.relativePath).absolutePath
                     backupScript.appendLine("cp -f ${RootShell.quote(srcTarget)} ${RootShell.quote(dstBackup)}")
@@ -102,7 +113,7 @@ class SkinInstallerEngine(
 
                 // Verify every backed-up file exists and is not truncated before modifying MLBB assets
                 existingIndices.forEach { idx ->
-                    val entry = analyzed.files[idx]
+                    val entry = effectiveFiles[idx]
                     val dstBackup = File(backupDir, entry.relativePath)
                     val expectedSize = existingInfo[idx]
                     val valid = dstBackup.exists() && when {
@@ -119,7 +130,7 @@ class SkinInstallerEngine(
             }
 
             // Build file entry metadata
-            analyzed.files.forEachIndexed { idx, extractedFile ->
+            effectiveFiles.forEachIndexed { idx, extractedFile ->
                 val existed = idx in existingIndices
                 installedEntries.add(
                     InstalledFileEntry(
@@ -136,22 +147,22 @@ class SkinInstallerEngine(
             onStatusUpdate(
                 QueueItemStatus.INSTALLING,
                 analyzed.detectedLabel,
-                analyzed.files.size,
-                "Menyalin ${analyzed.files.size} file ke assets MLBB..."
+                effectiveFiles.size,
+                "Menyalin ${effectiveFiles.size} file ke assets MLBB..."
             )
 
             val installScript = StringBuilder()
             installScript.appendLine("set -e")
             appendSafeCopyHelper(installScript)
             val installParents = LinkedHashSet<String>()
-            analyzed.files.forEach { extractedFile ->
+            effectiveFiles.forEach { extractedFile ->
                 val dstPath = "$targetBase/${extractedFile.relativePath}"
                 installParents.add(dstPath.substringBeforeLast('/'))
             }
             installParents.forEach { parent ->
                 installScript.appendLine("mkdir -p ${RootShell.quote(parent)}")
             }
-            analyzed.files.forEach { extractedFile ->
+            effectiveFiles.forEach { extractedFile ->
                 val dstPath = "$targetBase/${extractedFile.relativePath}"
                 installScript.appendLine(
                     "_ml_copy ${RootShell.quote(extractedFile.file.absolutePath)} ${RootShell.quote(dstPath)}"
@@ -179,6 +190,7 @@ class SkinInstallerEngine(
                 .trim()
                 .ifBlank { fileName }
 
+            val effectiveBytes = effectiveFiles.sumOf { it.file.length() }
             val record = InstalledSkinRecord(
                 id = skinId,
                 displayName = cleanName,
@@ -188,8 +200,10 @@ class SkinInstallerEngine(
                 detectedRootLabel = analyzed.detectedLabel,
                 hasBackup = settings.autoBackup && existingIndices.isNotEmpty(),
                 totalFiles = installedEntries.size,
-                totalBytes = analyzed.totalBytes,
-                files = installedEntries
+                totalBytes = effectiveBytes,
+                files = installedEntries,
+                isLocalRecipe = false,
+                skippedUiFiles = skippedUiCount
             )
 
             repository.addHistoryRecord(record)
@@ -197,13 +211,162 @@ class SkinInstallerEngine(
             onStatusUpdate(
                 QueueItemStatus.SUCCESS,
                 analyzed.detectedLabel,
-                analyzed.files.size,
-                "Berhasil dipasang (${installedEntries.size} file)"
+                effectiveFiles.size,
+                buildString {
+                    append("Berhasil dipasang (${installedEntries.size} file)")
+                    if (skippedUiCount > 0) append(" • UI terlindungi")
+                }
             )
             record
         } finally {
             jobDir.deleteRecursively()
         }
+    }
+
+    /**
+     * Applies a 0-MB [LocalSkinRecipe] directly from the device's own MLBB `assets/` folder
+     * into target skin slots with full verified backup and 1-tap restore support.
+     */
+    suspend fun installLocalRecipe(
+        recipe: LocalSkinRecipe,
+        settings: AppSettings
+    ): InstalledSkinRecord = withContext(Dispatchers.IO) {
+        val activeSwaps = if (settings.skipUiFolder) {
+            recipe.swaps.filterNot {
+                it.targetRelativePath.trimStart('/').lowercase().startsWith("ui/")
+            }.ifEmpty { recipe.swaps }
+        } else {
+            recipe.swaps
+        }
+        if (activeSwaps.isEmpty()) {
+            throw IllegalStateException("Resep lokal tidak memiliki pasangan file yang dapat dipasang.")
+        }
+
+        val skinId = UUID.randomUUID().toString()
+        val targetBase = settings.targetAssetsPath.trimEnd('/')
+        val backupDir = repository.getBackupDirForSkin(skinId)
+
+        // Verify all local source files exist in current MLBB assets before touching anything
+        val sourceCheck = checkExistingRelativePaths(
+            targetBase = targetBase,
+            relativePaths = activeSwaps.map { it.sourceRelativePath },
+            settings = settings
+        )
+        if (sourceCheck.size < activeSwaps.size) {
+            val missingIdx = activeSwaps.indices.first { it !in sourceCheck }
+            throw IllegalStateException(
+                "File sumber '${activeSwaps[missingIdx].sourceRelativePath}' belum terunduh di MLBB. Pastikan resource HD skin sudah diunduh di dalam game."
+            )
+        }
+
+        val existingTargets = checkExistingRelativePaths(
+            targetBase = targetBase,
+            relativePaths = activeSwaps.map { it.targetRelativePath },
+            settings = settings
+        )
+        val existingIndices = existingTargets.keys
+
+        if (settings.autoBackup && existingIndices.isNotEmpty()) {
+            backupDir.mkdirs()
+            val backupScript = StringBuilder()
+            backupScript.appendLine("set -e")
+            val backupParents = LinkedHashSet<String>()
+            existingIndices.forEach { idx ->
+                val rel = activeSwaps[idx].targetRelativePath
+                val dstBackup = File(backupDir, rel).absolutePath
+                backupParents.add(File(dstBackup).parent ?: backupDir.absolutePath)
+            }
+            backupParents.forEach { parent ->
+                backupScript.appendLine("mkdir -p ${RootShell.quote(parent)}")
+            }
+            existingIndices.forEach { idx ->
+                val rel = activeSwaps[idx].targetRelativePath
+                val srcTarget = "$targetBase/$rel"
+                val dstBackup = File(backupDir, rel).absolutePath
+                backupScript.appendLine("cp -f ${RootShell.quote(srcTarget)} ${RootShell.quote(dstBackup)}")
+            }
+            val appUid = android.os.Process.myUid()
+            backupScript.appendLine("chown -R $appUid:$appUid ${RootShell.quote(backupDir.absolutePath)} 2>/dev/null || true")
+            backupScript.appendLine("chmod -R u+rwX,go-rwx ${RootShell.quote(backupDir.absolutePath)}")
+
+            val backupRes = execPrivileged(backupScript.toString(), settings)
+            if (!backupRes.isSuccess) {
+                cleanupBackupDir(backupDir, settings)
+                throw IllegalStateException("Gagal mem-backup file asli: ${backupRes.stderr.ifBlank { "Exit ${backupRes.exitCode}" }}")
+            }
+
+            existingIndices.forEach { idx ->
+                val rel = activeSwaps[idx].targetRelativePath
+                val dstBackup = File(backupDir, rel)
+                val expectedSize = existingTargets[idx]
+                val valid = dstBackup.exists() && when {
+                    expectedSize != null -> dstBackup.length() == expectedSize
+                    else -> dstBackup.length() > 0L
+                }
+                if (!valid) {
+                    cleanupBackupDir(backupDir, settings)
+                    throw IllegalStateException("Verifikasi backup gagal untuk '$rel'. Pemasangan resep lokal dibatalkan.")
+                }
+            }
+        }
+
+        val installedEntries = activeSwaps.mapIndexed { idx, swap ->
+            val existed = idx in existingIndices
+            val srcSize = sourceCheck[idx] ?: swap.sizeBytes
+            InstalledFileEntry(
+                relativePath = swap.targetRelativePath,
+                existedBefore = existed,
+                backupRelativePath = if (existed && settings.autoBackup) swap.targetRelativePath else null,
+                sizeBytes = srcSize,
+                originalSizeBytes = existingTargets[idx]
+            )
+        }
+
+        val installScript = StringBuilder()
+        installScript.appendLine("set -e")
+        appendSafeCopyHelper(installScript)
+        val installParents = LinkedHashSet<String>()
+        activeSwaps.forEach { swap ->
+            installParents.add("$targetBase/${swap.targetRelativePath}".substringBeforeLast('/'))
+        }
+        installParents.forEach { parent ->
+            installScript.appendLine("mkdir -p ${RootShell.quote(parent)}")
+        }
+        activeSwaps.forEach { swap ->
+            val srcPath = "$targetBase/${swap.sourceRelativePath}"
+            val dstPath = "$targetBase/${swap.targetRelativePath}"
+            installScript.appendLine("_ml_copy ${RootShell.quote(srcPath)} ${RootShell.quote(dstPath)}")
+        }
+
+        val copyRes = execPrivileged(installScript.toString(), settings)
+        if (!copyRes.isSuccess) {
+            val rollbackNote = rollbackPartialInstall(
+                targetBase = targetBase,
+                backupDir = backupDir,
+                entries = installedEntries,
+                settings = settings
+            )
+            throw IllegalStateException(
+                "Gagal memasang resep lokal: ${copyRes.stderr.ifBlank { "Exit ${copyRes.exitCode}" }}$rollbackNote"
+            )
+        }
+
+        val record = InstalledSkinRecord(
+            id = skinId,
+            displayName = recipe.displayName,
+            sourceFileName = recipe.originLabel,
+            installedAtMillis = System.currentTimeMillis(),
+            targetBasePath = targetBase,
+            detectedRootLabel = "Resep Lokal MLBB",
+            hasBackup = settings.autoBackup && existingIndices.isNotEmpty(),
+            totalFiles = installedEntries.size,
+            totalBytes = installedEntries.sumOf { it.sizeBytes },
+            files = installedEntries,
+            isLocalRecipe = true,
+            skippedUiFiles = recipe.skippedUiCount
+        )
+        repository.addHistoryRecord(record)
+        record
     }
 
     /**
@@ -217,11 +380,23 @@ class SkinInstallerEngine(
         files: List<ExtractedFile>,
         settings: AppSettings
     ): Map<Int, Long?> {
-        if (files.isEmpty()) return emptyMap()
+        return checkExistingRelativePaths(
+            targetBase = targetBase,
+            relativePaths = files.map { it.relativePath },
+            settings = settings
+        )
+    }
+
+    private suspend fun checkExistingRelativePaths(
+        targetBase: String,
+        relativePaths: List<String>,
+        settings: AppSettings
+    ): Map<Int, Long?> {
+        if (relativePaths.isEmpty()) return emptyMap()
         val sentinel = "__MLSKIN_CHECK_DONE__"
         val script = StringBuilder()
-        files.forEachIndexed { idx, file ->
-            val targetFile = "$targetBase/${file.relativePath}"
+        relativePaths.forEachIndexed { idx, relPath ->
+            val targetFile = "$targetBase/$relPath"
             val quoted = RootShell.quote(targetFile)
             script.appendLine("if [ -f $quoted ]; then _sz=\$(stat -c '%s' $quoted 2>/dev/null || echo -1); echo \"$idx:\$_sz\"; fi")
         }

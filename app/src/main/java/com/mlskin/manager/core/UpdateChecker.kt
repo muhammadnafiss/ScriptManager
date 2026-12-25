@@ -49,7 +49,7 @@ object UpdateChecker {
             val apiResult = fetchLatestViaApi(currentVersion)
 
             if (apiResult != null) {
-                if (apiResult.draft) {
+                if (apiResult.draft || apiResult.prerelease || isPrereleaseTag(apiResult.tagName)) {
                     return@withContext UpdateCheckResult.UpToDate(currentVersion)
                 }
                 val cleanVersion = normalizeVersion(apiResult.tagName)
@@ -76,6 +76,9 @@ object UpdateChecker {
             // 3. Fallback when api.github.com is rate-limited (HTTP 403 on shared mobile IP)
             if (webLatest != null) {
                 val (rawTag, releaseUrl) = webLatest
+                if (isPrereleaseTag(rawTag)) {
+                    return@withContext UpdateCheckResult.UpToDate(currentVersion)
+                }
                 val cleanVersion = normalizeVersion(rawTag)
                 if (!isNewerVersion(cleanVersion, currentVersion)) {
                     return@withContext UpdateCheckResult.UpToDate(currentVersion)
@@ -328,16 +331,32 @@ object UpdateChecker {
         return raw.trim().removePrefix("v").removePrefix("V")
     }
 
+    internal fun isPrereleaseTag(raw: String): Boolean {
+        val normalized = normalizeVersion(raw).lowercase()
+        return '-' in normalized && (
+            "beta" in normalized ||
+                "alpha" in normalized ||
+                "rc" in normalized ||
+                "dev" in normalized ||
+                "pre" in normalized
+            )
+    }
+
     internal fun isNewerVersion(latest: String, current: String): Boolean {
-        val latestParts = parseVersionParts(latest)
-        val currentParts = parseVersionParts(current)
+        val latestClean = normalizeVersion(latest)
+        val currentClean = normalizeVersion(current)
+        val latestParts = parseVersionParts(latestClean)
+        val currentParts = parseVersionParts(currentClean)
         val maxLen = maxOf(latestParts.size, currentParts.size)
         for (i in 0 until maxLen) {
             val l = latestParts.getOrElse(i) { 0 }
             val c = currentParts.getOrElse(i) { 0 }
             if (l != c) return l > c
         }
-        return false
+        // Same numeric core (e.g. 2.2.0 vs 2.2.0-beta.1): stable release is newer than pre-release
+        val latestIsPre = '-' in latestClean
+        val currentIsPre = '-' in currentClean
+        return !latestIsPre && currentIsPre
     }
 
     private fun parseVersionParts(version: String): List<Int> {

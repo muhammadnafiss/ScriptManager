@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-25T16:35:00Z",
+  "title": "Design System: MLSkinManager",
+  "extensions": {
+    "colorMeta": {
+      "accent-amber": {
+        "role": "primary",
+        "displayName": "Bronze Foil Amber",
+        "canonical": "#ECAE4D",
+        "tonalRamp": ["#2A1B05", "#4A310A", "#734D12", "#A36F1D", "#CE9235", "#ECAE4D", "#F5CB86", "#FBE6C2"]
+      },
+      "accent-violet": {
+        "role": "secondary",
+        "displayName": "Vault Violet",
+        "canonical": "#A78BFA",
+        "tonalRamp": ["#1C1238", "#312061", "#4C3294", "#6B49C9", "#8B69EB", "#A78BFA", "#C7B6FC", "#E5DEFF"]
+      },
+      "accent-jade": {
+        "role": "tertiary",
+        "displayName": "Verified Mint Jade",
+        "canonical": "#34D399",
+        "tonalRamp": ["#06291C", "#0D4A33", "#156E4D", "#1E9669", "#28B882", "#34D399", "#74E4B9", "#BCEFDB"]
+      },
+      "accent-coral": {
+        "role": "error",
+        "displayName": "Destructive Coral",
+        "canonical": "#FB7185",
+        "tonalRamp": ["#330811", "#5C1020", "#8A1A31", "#BA2947", "#E04A65", "#FB7185", "#FDA4B1", "#FED4DA"]
+      },
+      "bg-canvas": {
+        "role": "neutral",
+        "displayName": "Mineral Obsidian Canvas",
+        "canonical": "#0E0C14",
+        "tonalRamp": ["#0E0C14", "#171421", "#1F1B2D", "#29233B", "#3D3556", "#645B80", "#A59FB8", "#F6F4FB"]
+      },
+      "surface-shell": {
+        "role": "neutral",
+        "displayName": "Slate-Plum Shell",
+        "canonical": "#171421",
+        "tonalRamp": ["#0E0C14", "#171421", "#1F1B2D", "#29233B", "#3D3556", "#645B80", "#A59FB8", "#F6F4FB"]
+      },
+      "text-primary": {
+        "role": "neutral",
+        "displayName": "Warm Ivory",
+        "canonical": "#F6F4FB",
+        "tonalRamp": ["#1F1B2D", "#3D3556", "#645B80", "#877FA0", "#A59FB8", "#C8C3D8", "#E3E0EE", "#F6F4FB"]
+      },
+      "text-secondary": {
+        "role": "neutral",
+        "displayName": "Tinted Mineral Ash",
+        "canonical": "#A59FB8",
+        "tonalRamp": ["#171421", "#29233B", "#433B5C", "#62597D", "#837B9C", "#A59FB8", "#C9C5D6", "#ECEAF2"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Standalone numerical figures only." },
+      "headline": { "displayName": "Headline", "purpose": "Modal titles and primary empty-state headings." },
+      "title": { "displayName": "Title", "purpose": "VaultTopBar title, section headers, and hero skin row titles." },
+      "body": { "displayName": "Body", "purpose": "Operational descriptions, helper copy, and status lines." },
+      "label": { "displayName": "Label", "purpose": "Buttons, segmented switches, provenance stamps, and bottom dock captions." }
+    },
+    "shadows": [
+      { "name": "top-toast-elevation", "value": "0 8px 24px rgba(0, 0, 0, 0.55)", "purpose": "Floating top in-app notification banner and confirmation modals only; list rows remain flat." }
+    ],
+    "motion": [
+      { "name": "mode-tint-transition", "value": "180ms cubic-bezier(0.2, 0, 0, 1)", "purpose": "Color and indicator transitions on AcquisitionModeSwitch and GlassBottomNavBar." },
+      { "name": "top-banner-slide", "value": "240ms cubic-bezier(0.2, 0, 0, 1)", "purpose": "Top notification slide-in and fade-out below status bar." }
+    ],
+    "breakpoints": [
+      { "name": "compact-phone", "value": "360px" },
+      { "name": "standard-phone", "value": "412px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "48dp warm bronze-amber CTA for primary acquisition and scan actions.",
+      "html": "<button class=\"ds-btn-primary\">Pindai MLBB</button>",
+      "css": ".ds-btn-primary { background: #ECAE4D; color: #1F1300; height: 48px; padding: 0 16px; border: none; border-radius: 10px; font-family: Inter, sans-serif; font-size: 12.5px; font-weight: 700; cursor: pointer; transition: filter 0.18s ease; } .ds-btn-primary:hover { filter: brightness(1.06); } .ds-btn-primary:focus-visible { outline: 2px solid #F6F4FB; outline-offset: 2px; }"
+    },
+    {
+      "name": "Dual-Mode Acquisition Switch",
+      "kind": "nav",
+      "refersTo": "button-primary",
+      "description": "Segmented switcher toggling between SFile Cloud downloads and Local MLBB Auto-Generator.",
+      "html": "<div class=\"ds-mode-switch\"><button class=\"ds-mode-seg active\">Download SFile</button><button class=\"ds-mode-seg\">Buat Otomatis</button></div>",
+      "css": ".ds-mode-switch { display: flex; gap: 4px; background: #0E0C14; border: 1px solid #302945; border-radius: 12px; padding: 3px; height: 44px; } .ds-mode-seg { flex: 1; border: none; border-radius: 9px; background: transparent; color: #A59FB8; font-family: Inter, sans-serif; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background 0.18s, color 0.18s; } .ds-mode-seg.active { background: #ECAE4D; color: #1F1300; font-weight: 700; }"
+    },
+    {
+      "name": "Asset-Layer Provenance Strip",
+      "kind": "chip",
+      "refersTo": "chip-provenance",
+      "description": "Diagnostic layer stamps showing ART, SFX, and protected UI counts on skin packages.",
+      "html": "<div class=\"ds-prov-row\"><span class=\"ds-pill amber\">ART 14</span><span class=\"ds-pill violet\">SFX 3</span><span class=\"ds-pill jade\">UI DILEWATI (2)</span></div>",
+      "css": ".ds-prov-row { display: flex; gap: 6px; flex-wrap: wrap; } .ds-pill { padding: 2px 6px; border-radius: 6px; font-family: Inter, sans-serif; font-size: 10.5px; font-weight: 600; } .ds-pill.amber { background: rgba(236,174,77,0.14); border: 1px solid rgba(236,174,77,0.32); color: #ECAE4D; } .ds-pill.violet { background: rgba(167,139,250,0.14); border: 1px solid rgba(167,139,250,0.32); color: #A78BFA; } .ds-pill.jade { background: rgba(52,211,153,0.14); border: 1px solid rgba(52,211,153,0.32); color: #34D399; }"
+    },
+    {
+      "name": "Search Input",
+      "kind": "input",
+      "refersTo": "button-outlined",
+      "description": "42dp tonal search field with amber focus stroke.",
+      "html": "<input class=\"ds-input\" placeholder=\"Cari hero atau resep lokal...\" />",
+      "css": ".ds-input { width: 100%; height: 42px; padding: 0 12px; background: #1F1B2D; color: #F6F4FB; border: 1px solid #302945; border-radius: 10px; font-family: Inter, sans-serif; font-size: 12.5px; } .ds-input::placeholder { color: #A59FB8; } .ds-input:focus { outline: none; border-color: rgba(236,174,77,0.65); }"
+    },
+    {
+      "name": "Bottom Navigation Dock",
+      "kind": "nav",
+      "refersTo": "nav-dock",
+      "description": "Edge-to-edge Material 3 dock with 1dp top hairline and amber active pill.",
+      "html": "<nav class=\"ds-dock\"><div class=\"ds-dock-item active\"><span class=\"ds-ind\">★</span><span>Sumber</span></div><div class=\"ds-dock-item\"><span class=\"ds-ind\">✦</span><span>Pasang</span></div><div class=\"ds-dock-item\"><span class=\"ds-ind\">▣</span><span>Koleksi</span></div><div class=\"ds-dock-item\"><span class=\"ds-ind\">⚙</span><span>Setelan</span></div></nav>",
+      "css": ".ds-dock { display: flex; background: #171421; border-top: 1px solid #302945; height: 58px; align-items: center; } .ds-dock-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; color: #A59FB8; font-family: Inter, sans-serif; font-size: 10.5px; font-weight: 500; } .ds-dock-item .ds-ind { width: 54px; height: 28px; border-radius: 14px; display: flex; align-items: center; justify-content: center; } .ds-dock-item.active { color: #F6F4FB; font-weight: 600; } .ds-dock-item.active .ds-ind { background: rgba(236,174,77,0.18); color: #ECAE4D; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Pre-Match Collector Vault",
+    "overview": "MLSkinManager is built for dim-room, pre-match Android phone operation right before launching Mobile Legends. Instead of loud neon gaming HUD frames or stacked card-inside-card boxes, it presents every skin script and local recipe as an inspected asset manifest: edge-to-edge hairline-divided rows anchored by bundled hero portraits and explicit layer provenance tags (ART, SFX, UI DILEWATI).\n\nDepth comes from warm mineral plum-obsidian tonal steps (#0E0C14 -> #171421 -> #1F1B2D -> #29233B) rather than drop shadows on list items. Color carries operational truth: bronze-amber drives primary acquisition and selection, mint-jade certifies verified local MLBB assets and protected UI state, soft violet marks SFile cloud and beta metadata, and coral is reserved strictly for destructive restore or error actions.",
+    "keyCharacteristics": [
+      "Warm mineral plum-obsidian tonal hierarchy with zero nested cards.",
+      "Hairline-divided (1dp) edge-to-edge manifest rows led by 44dp hero avatars.",
+      "Persistent VaultTopBar exposing live Root / Shizuku readiness and 1-tap MLBB launch.",
+      "Dual-mode segmented acquisition switch (Download SFile vs Buat Otomatis) in the primary workspace.",
+      "Inline AssetLayerProvenanceRow (ART, SFX, UI DILEWATI) on queued, local, and installed records."
+    ],
+    "rules": [
+      { "name": "The Provenance Color Rule", "body": "Mint-jade (#34D399) is reserved exclusively for verified safety states (ready privileged access, local MLBB hash match, active backup, or protected UI atlas); never spend it on decorative badges.", "section": "colors" },
+      { "name": "The Tinted Ash Rule", "body": "Secondary copy always uses plum-tinted mineral ash (#A59FB8), never neutral achromatic gray.", "section": "colors" },
+      { "name": "The Rank-By-Weight Rule", "body": "Row hierarchy comes from weight (SemiBold title over Normal/Medium metadata) and tonal contrast rather than oversized display headings that wrap awkwardly on compact phones.", "section": "typography" },
+      { "name": "The Flat-Row Rule", "body": "Scrollable manifest rows are completely flat (0dp shadow) and never nest cards inside cards.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do lead every hero skin, download, queued ZIP, local recipe, and installed record row with HeroAvatar (44dp).",
+      "Do separate list items and preference groups with 1dp BorderHairline dividers on flat tonal bands.",
+      "Do surface AssetLayerProvenanceRow and respect skipUiFolder protection whenever displaying or installing asset packages.",
+      "Do keep transient notifications (GlassSnackbar and catalog status pills) anchored at Alignment.TopCenter below statusBarsPadding() so bottom navigation stays unobstructed."
+    ],
+    "donts": [
+      "Don't wrap individual list rows in spaced rounded cards or nest cards inside parent containers.",
+      "Don't place kickers or uppercase eyebrow labels above section headings; let VaultSectionHeader and VaultTopBar titles stand on their own.",
+      "Don't use untinted gray text on plum-obsidian surfaces; use TextSecondary (#A59FB8).",
+      "Don't allow pre-release/beta builds (-beta, prerelease: true) to trigger update prompts on stable client installations."
+    ]
+  }
+}

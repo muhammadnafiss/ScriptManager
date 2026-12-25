@@ -96,6 +96,22 @@ private fun ScriptManagerApp(
                 when (selectedTab) {
                     0 -> CatalogScreen(
                         viewModel = catalogViewModel,
+                        installerState = uiState,
+                        onSelectAcquisitionMode = installerViewModel::selectAcquisitionMode,
+                        onRefreshAccess = installerViewModel::refreshRootStatus,
+                        onLaunchMlbb = {
+                            launchMlbbApp(context, uiState.settings.resolveMlbbPackageName())
+                        },
+                        onScanLocalMlbb = installerViewModel::scanLocalMlbbSkins,
+                        onInspectZipUri = { uri -> installerViewModel.inspectZipAndBuildRecipe(uri) },
+                        onInspectDownloadedScript = { script ->
+                            installerViewModel.inspectLocalZipPath(script.filePath, script.name)
+                        },
+                        onLocalSearchChange = installerViewModel::onLocalSearchQueryChange,
+                        onSaveLocalRecipe = installerViewModel::saveScannedRecipe,
+                        onDeleteLocalRecipe = installerViewModel::deleteSavedRecipe,
+                        onInstallLocalRecipe = installerViewModel::installLocalRecipe,
+                        onDismissInspectionReport = installerViewModel::dismissInspectionReport,
                         mirrorDownloadsToPublic = uiState.settings.mirrorDownloadsToPublic,
                         autoQueueAfterDownload = uiState.settings.autoQueueAfterDownload,
                         onInstallDownloadedScript = { script ->
@@ -109,6 +125,7 @@ private fun ScriptManagerApp(
                     1 -> InstallScreen(
                         uiState = uiState,
                         onRefreshRoot = installerViewModel::refreshRootStatus,
+                        onToggleSkipUi = installerViewModel::toggleSkipUiFolder,
                         onAddZips = installerViewModel::addZipFiles,
                         onRemoveQueueItem = installerViewModel::removeQueueItem,
                         onClearQueue = installerViewModel::clearQueue,
@@ -119,6 +136,10 @@ private fun ScriptManagerApp(
                     )
                     2 -> HistoryScreen(
                         uiState = uiState,
+                        onRefreshRoot = installerViewModel::refreshRootStatus,
+                        onLaunchMlbb = {
+                            launchMlbbApp(context, uiState.settings.resolveMlbbPackageName())
+                        },
                         onRestoreSkin = installerViewModel::restoreSkin,
                         onRestoreAll = installerViewModel::restoreAllSkins,
                         onDeleteBackup = installerViewModel::deleteSkinBackup,
@@ -129,6 +150,7 @@ private fun ScriptManagerApp(
                         onUpdateTargetPath = installerViewModel::updateTargetPath,
                         onSelectExecutionBackend = installerViewModel::selectExecutionBackend,
                         onToggleAutoBackup = installerViewModel::toggleAutoBackup,
+                        onToggleSkipUi = installerViewModel::toggleSkipUiFolder,
                         onToggleGlobalMount = installerViewModel::toggleGlobalMountNamespace,
                         onToggleMirrorDownloads = installerViewModel::toggleMirrorDownloads,
                         onToggleAutoQueue = installerViewModel::toggleAutoQueueAfterDownload,

@@ -498,8 +498,7 @@ internal fun BrowseTab(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 112.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(top = 2.dp, bottom = 96.dp)
                 ) {
                     items(items = displayed, key = { "${it.sourceId}_${it.id}" }) { item ->
                         val isBookmarked = "${item.sourceId}:${item.id}" in state.bookmarkedIds
@@ -515,12 +514,14 @@ internal fun BrowseTab(
 
                     if (!state.isAllSourcesMode && state.searchQuery.isBlank() && state.selectedTag == null && state.totalPages > 1) {
                         item(key = "pagination_bar") {
-                            PaginationBar(
-                                currentPage = state.currentPage,
-                                totalPages = state.totalPages,
-                                isLoading = state.isLoadingPage,
-                                onPageSelected = onLoadPage
-                            )
+                            Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                                PaginationBar(
+                                    currentPage = state.currentPage,
+                                    totalPages = state.totalPages,
+                                    isLoading = state.isLoadingPage,
+                                    onPageSelected = onLoadPage
+                                )
+                            }
                         }
                     }
                 }
@@ -619,22 +620,20 @@ internal fun FileItemCard(
     onClick: () -> Unit,
     onDownloadClick: () -> Unit
 ) {
-    Card(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-        border = BorderStroke(1.dp, OutlineSubtle)
+            .background(BgObsidian)
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(start = 14.dp, end = 8.dp, top = 11.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(11.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            HeroAvatar(title = item.title, sizeDp = 46)
+            HeroAvatar(title = item.title, sizeDp = 44)
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -652,11 +651,11 @@ internal fun FileItemCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = item.size,
-                        color = PrimaryCyan,
+                        color = GoldPrimary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
@@ -665,7 +664,7 @@ internal fun FileItemCard(
                     if (showSourceBadge && item.sourceName.isNotBlank()) {
                         Surface(
                             color = SurfaceElevated,
-                            shape = RoundedCornerShape(6.dp)
+                            shape = RoundedCornerShape(5.dp)
                         ) {
                             Text(
                                 text = item.sourceName.substringBefore("'s").substringBefore(" (").take(12),
@@ -677,7 +676,6 @@ internal fun FileItemCard(
                         }
                     }
 
-                    // Compact Upload Date Pill with Freshness Dot
                     val dateColor: Color
                     val dateLabel: String
                     if (!item.uploadDate.isNullOrBlank()) {
@@ -718,36 +716,38 @@ internal fun FileItemCard(
 
             IconButton(
                 onClick = onToggleBookmark,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Icon(
                     imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                     contentDescription = if (isBookmarked) "Hapus dari Favorit" else "Simpan ke Favorit",
                     tint = if (isBookmarked) GoldPrimary else TextSecondary,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(PrimaryBlue, PrimaryCyan)
-                        )
-                    )
-                    .clickable(onClick = onDownloadClick),
-                contentAlignment = Alignment.Center
+            IconButton(
+                onClick = onDownloadClick,
+                modifier = Modifier.size(48.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = "Download",
-                    tint = Color.White,
-                    modifier = Modifier.size(19.dp)
-                )
+                Surface(
+                    modifier = Modifier.size(34.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = GoldPrimary.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.4f))
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Download",
+                            tint = GoldPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
+        HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
     }
 }
 

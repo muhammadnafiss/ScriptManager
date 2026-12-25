@@ -101,16 +101,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.mlskin.manager.data.ActiveDownload
+import com.mlskin.manager.data.AcquisitionMode
 import com.mlskin.manager.data.DownloadedScript
 import com.mlskin.manager.data.HeroIconRepository
+import com.mlskin.manager.data.LocalSkinRecipe
 import com.mlskin.manager.data.SFileDetail
 import com.mlskin.manager.data.SFileItem
 import com.mlskin.manager.data.SFileRepository
 import com.mlskin.manager.data.SFileSource
 import com.mlskin.manager.data.SortOption
 import com.mlskin.manager.ui.CatalogSubTab
+import com.mlskin.manager.ui.MainUiState
 import com.mlskin.manager.ui.SFileUiState
 import com.mlskin.manager.ui.SFileViewModel
+import com.mlskin.manager.ui.components.AcquisitionModeSwitch
+import com.mlskin.manager.ui.components.VaultTopBar
 import com.mlskin.manager.ui.theme.AccentAmber
 import com.mlskin.manager.ui.theme.BgObsidian
 import com.mlskin.manager.ui.theme.CrimsonError
@@ -135,6 +140,18 @@ import java.util.Locale
 @Composable
 fun CatalogScreen(
     viewModel: SFileViewModel,
+    installerState: MainUiState,
+    onSelectAcquisitionMode: (AcquisitionMode) -> Unit,
+    onRefreshAccess: () -> Unit,
+    onLaunchMlbb: () -> Unit,
+    onScanLocalMlbb: () -> Unit,
+    onInspectZipUri: (android.net.Uri) -> Unit,
+    onInspectDownloadedScript: (DownloadedScript) -> Unit,
+    onLocalSearchChange: (String) -> Unit,
+    onSaveLocalRecipe: (LocalSkinRecipe) -> Unit,
+    onDeleteLocalRecipe: (String) -> Unit,
+    onInstallLocalRecipe: (LocalSkinRecipe) -> Unit,
+    onDismissInspectionReport: () -> Unit,
     mirrorDownloadsToPublic: Boolean = false,
     autoQueueAfterDownload: Boolean = false,
     onInstallDownloadedScript: (DownloadedScript) -> Unit,
@@ -142,6 +159,7 @@ fun CatalogScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     var showAddSourceDialog by remember { mutableStateOf(false) }
+    val activeMode = installerState.settings.preferredAcquisitionMode
 
     Box(
         modifier = Modifier
@@ -149,194 +167,183 @@ fun CatalogScreen(
             .background(BgObsidian)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Compact Top Bar + Pill Sub-Tabs
-            Surface(
-                color = SurfaceCard,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Script Downloader",
-                            color = TextPrimary,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1
+            VaultTopBar(
+                title = "Sumber Script",
+                backend = installerState.settings.executionBackend,
+                rootStatus = installerState.rootStatus,
+                isCheckingRoot = installerState.isCheckingRoot,
+                onRefreshAccess = onRefreshAccess,
+                onLaunchMlbb = onLaunchMlbb,
+                bottomContent = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AcquisitionModeSwitch(
+                            selectedMode = activeMode,
+                            onSelectMode = onSelectAcquisitionMode
                         )
-                        // Compact count badge
-                        val totalCount = maxOf(state.totalFilesRemote, state.mergedItems.size)
-                        val countLabel = if (state.searchQuery.isNotBlank() || state.selectedTag != null) {
-                            "${formatNumber(state.displayedItems.size)} cocok"
-                        } else {
-                            "${formatNumber(totalCount)} script"
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = PrimaryCyan.copy(alpha = 0.14f)
-                        ) {
-                            Text(
-                                text = countLabel,
-                                color = PrimaryCyan,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                maxLines = 1
-                            )
-                        }
-                        Spacer(modifier = Modifier.weight(1f))
 
-                        if (state.activeTab == CatalogSubTab.SOURCES) {
-                            Surface(
-                                modifier = Modifier
-                                    .height(32.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { showAddSourceDialog = true },
-                                shape = RoundedCornerShape(10.dp),
-                                color = GoldPrimary
+                        if (activeMode == AcquisitionMode.CLOUD_SFILE) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(BgObsidian)
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = GoldOnPrimary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = "Tambah",
-                                        color = GoldOnPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        } else {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = SurfaceElevated,
-                                border = BorderStroke(1.dp, OutlineSubtle)
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        when {
-                                            state.activeTab == CatalogSubTab.DOWNLOADS -> viewModel.refreshDownloads()
-                                            state.isSyncing -> viewModel.stopSync()
-                                            else -> viewModel.startQuickUpdate()
+                                    val subTabs = listOf(
+                                        CatalogSubTab.BROWSE to "Katalog",
+                                        CatalogSubTab.SOURCES to "Sumber (${state.sources.size})",
+                                        CatalogSubTab.DOWNLOADS to if (state.activeDownloads.isNotEmpty()) {
+                                            "Unduhan (${state.activeDownloads.size}↓)"
+                                        } else {
+                                            "Unduhan (${state.downloadedScripts.size})"
                                         }
-                                    },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (state.isSyncing && state.activeTab == CatalogSubTab.BROWSE) {
-                                            Icons.Rounded.Stop
-                                        } else {
-                                            Icons.Rounded.Refresh
-                                        },
-                                        contentDescription = "Refresh",
-                                        tint = if (state.isSyncing && state.activeTab == CatalogSubTab.BROWSE) {
-                                            CrimsonError
-                                        } else {
-                                            PrimaryCyan
-                                        },
-                                        modifier = Modifier.size(17.dp)
                                     )
+                                    subTabs.forEach { (tab, label) ->
+                                        val selected = state.activeTab == tab
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(32.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { viewModel.selectTab(tab) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (selected) SurfaceElevated else Color.Transparent,
+                                            border = if (selected) BorderStroke(1.dp, GoldPrimary.copy(alpha = 0.4f)) else null
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = label,
+                                                    color = if (selected) TextPrimary else TextSecondary,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
-                            }
-                        }
-                    }
 
-                    // Slim 3-way sub-tab strip
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(BgObsidian)
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        val subTabs = listOf(
-                            CatalogSubTab.BROWSE to "Jelajah",
-                            CatalogSubTab.SOURCES to "Sumber (${state.sources.size})",
-                            CatalogSubTab.DOWNLOADS to if (state.activeDownloads.isNotEmpty()) {
-                                "Unduhan (${state.activeDownloads.size}↓)"
-                            } else {
-                                "Unduhan (${state.downloadedScripts.size})"
-                            }
-                        )
-                        subTabs.forEach { (tab, label) ->
-                            val selected = state.activeTab == tab
-                            Surface(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(30.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { viewModel.selectTab(tab) },
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (selected) SurfaceElevated else Color.Transparent,
-                                border = if (selected) BorderStroke(1.dp, PrimaryCyan.copy(alpha = 0.35f)) else null
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = label,
-                                        color = if (selected) TextPrimary else TextSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
+                                if (state.activeTab == CatalogSubTab.SOURCES) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .height(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable { showAddSourceDialog = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = GoldPrimary
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Add,
+                                                contentDescription = null,
+                                                tint = GoldOnPrimary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "Sumber",
+                                                color = GoldOnPrimary,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = SurfaceElevated,
+                                        border = BorderStroke(1.dp, OutlineSubtle)
+                                    ) {
+                                        IconButton(
+                                            onClick = {
+                                                when {
+                                                    state.activeTab == CatalogSubTab.DOWNLOADS -> viewModel.refreshDownloads()
+                                                    state.isSyncing -> viewModel.stopSync()
+                                                    else -> viewModel.startQuickUpdate()
+                                                }
+                                            },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (state.isSyncing && state.activeTab == CatalogSubTab.BROWSE) {
+                                                    Icons.Rounded.Stop
+                                                } else {
+                                                    Icons.Rounded.Refresh
+                                                },
+                                                contentDescription = "Muat ulang",
+                                                tint = if (state.isSyncing && state.activeTab == CatalogSubTab.BROWSE) {
+                                                    CrimsonError
+                                                } else {
+                                                    GoldPrimary
+                                                },
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            HorizontalDivider(thickness = 1.dp, color = OutlineSubtle)
+            )
 
             Box(modifier = Modifier.weight(1f)) {
-                when (state.activeTab) {
-                    CatalogSubTab.BROWSE -> BrowseTab(
-                        state = state,
-                        onSearchChange = viewModel::onSearchQueryChange,
-                        onTagSelect = viewModel::onQuickTagSelect,
-                        onToggleFavoritesOnly = viewModel::toggleFavoritesOnly,
-                        onToggleBookmark = viewModel::toggleBookmark,
-                        onSourceFilterSelect = viewModel::selectSourceFilter,
-                        onSortSelect = viewModel::selectSortOption,
-                        onFullSync = viewModel::startFullSync,
-                        onStopSync = viewModel::stopSync,
-                        onLoadPage = viewModel::loadPage,
-                        onItemClick = viewModel::openFileDetail,
-                        onDirectDownload = viewModel::openInAppDownloader
+                if (activeMode == AcquisitionMode.LOCAL_GENERATOR) {
+                    LocalGeneratorPane(
+                        uiState = installerState,
+                        onScanLocalMlbb = onScanLocalMlbb,
+                        onInspectZipUri = onInspectZipUri,
+                        onSearchChange = onLocalSearchChange,
+                        onSaveRecipe = onSaveLocalRecipe,
+                        onDeleteSavedRecipe = onDeleteLocalRecipe,
+                        onInstallRecipe = onInstallLocalRecipe,
+                        onDismissInspectionReport = onDismissInspectionReport
                     )
+                } else {
+                    when (state.activeTab) {
+                        CatalogSubTab.BROWSE -> BrowseTab(
+                            state = state,
+                            onSearchChange = viewModel::onSearchQueryChange,
+                            onTagSelect = viewModel::onQuickTagSelect,
+                            onToggleFavoritesOnly = viewModel::toggleFavoritesOnly,
+                            onToggleBookmark = viewModel::toggleBookmark,
+                            onSourceFilterSelect = viewModel::selectSourceFilter,
+                            onSortSelect = viewModel::selectSortOption,
+                            onFullSync = viewModel::startFullSync,
+                            onStopSync = viewModel::stopSync,
+                            onLoadPage = viewModel::loadPage,
+                            onItemClick = viewModel::openFileDetail,
+                            onDirectDownload = viewModel::openInAppDownloader
+                        )
 
-                    CatalogSubTab.SOURCES -> SourcesTab(
-                        sources = state.sources,
-                        selectedFilterId = state.selectedSourceFilter,
-                        onSelectFilter = viewModel::selectSourceFilter,
-                        onDeleteSource = viewModel::deleteSource,
-                        onOpenAddDialog = { showAddSourceDialog = true }
-                    )
+                        CatalogSubTab.SOURCES -> SourcesTab(
+                            sources = state.sources,
+                            selectedFilterId = state.selectedSourceFilter,
+                            onSelectFilter = viewModel::selectSourceFilter,
+                            onDeleteSource = viewModel::deleteSource,
+                            onOpenAddDialog = { showAddSourceDialog = true }
+                        )
 
-                    CatalogSubTab.DOWNLOADS -> DownloadsTab(
-                        activeDownloads = state.activeDownloads,
-                        downloads = state.downloadedScripts,
-                        onCancelDownload = viewModel::cancelDownload,
-                        onInstallScript = onInstallDownloadedScript,
-                        onDeleteScript = viewModel::deleteDownloadedScript,
-                        onDeleteAllScripts = viewModel::deleteAllDownloadedScripts
-                    )
+                        CatalogSubTab.DOWNLOADS -> DownloadsTab(
+                            activeDownloads = state.activeDownloads,
+                            downloads = state.downloadedScripts,
+                            onCancelDownload = viewModel::cancelDownload,
+                            onInstallScript = onInstallDownloadedScript,
+                            onConvertScriptToRecipe = onInspectDownloadedScript,
+                            onDeleteScript = viewModel::deleteDownloadedScript,
+                            onDeleteAllScripts = viewModel::deleteAllDownloadedScripts
+                        )
+                    }
                 }
             }
         }
